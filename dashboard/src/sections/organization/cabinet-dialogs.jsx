@@ -16,12 +16,14 @@ import LoadingButton from '@mui/lab/LoadingButton';
 import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
+import InputAdornment from '@mui/material/InputAdornment';
 
 import { fabricCategoryLabel } from 'src/actions/fabric';
 import { useGetParAnalysis } from 'src/actions/restockReport';
 import { createCabinet, updateCabinet, saveParLevels, useGetParLevels } from 'src/actions/cabinets';
 
 import { toast } from 'src/components/snackbar';
+import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 import { LoadingScreen } from 'src/components/loading-screen';
 
@@ -120,6 +122,19 @@ export function ParLevelDialog({
   );
   const [rows, setRows] = useState({});
   const [saving, setSaving] = useState(false);
+  const [search, setSearch] = useState('');
+
+  // ล้างคำค้นทุกครั้งที่เปิดกล่องใหม่
+  useEffect(() => {
+    if (open) setSearch('');
+  }, [open]);
+
+  // พิมพ์ค้นประเภทผ้า (ชื่อประเภท / ชื่อกลุ่ม) — แค่ซ่อนแถว ค่าที่กรอกไว้ยังอยู่และบันทึกครบ
+  const filteredCategories = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    if (!q) return categories;
+    return categories.filter((c) => fabricCategoryLabel(c).toLowerCase().includes(q));
+  }, [categories, search]);
 
   useEffect(() => {
     if (open && !parLevelsLoading && parLevels) {
@@ -180,7 +195,41 @@ export function ParLevelDialog({
                 &quot;ใช้&quot; เพื่อกรอกให้
               </Typography>
             )}
-            {categories.map((c) => {
+            <Stack direction="row" spacing={1} alignItems="center">
+              <TextField
+                size="small"
+                fullWidth
+                placeholder="พิมพ์ค้นหาประเภทผ้า..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                InputProps={{
+                  startAdornment: (
+                    <InputAdornment position="start">
+                      <Iconify icon="eva:search-fill" sx={{ color: 'text.disabled' }} />
+                    </InputAdornment>
+                  ),
+                }}
+              />
+              <Button
+                color="inherit"
+                variant="outlined"
+                disabled={!search}
+                onClick={() => setSearch('')}
+                startIcon={<Iconify icon="solar:eraser-bold" />}
+                sx={{ flexShrink: 0 }}
+              >
+                ล้าง
+              </Button>
+            </Stack>
+            {filteredCategories.length === 0 && (
+              <Typography
+                variant="body2"
+                sx={{ color: 'text.secondary', textAlign: 'center', py: 3 }}
+              >
+                ไม่พบประเภทผ้าที่ตรงกับ &quot;{search}&quot;
+              </Typography>
+            )}
+            {filteredCategories.map((c) => {
               const suggestion = suggestionByCategory.get(c.id);
               const current = rows[c.id]?.qty;
               const showSuggestion =
