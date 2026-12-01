@@ -22,6 +22,9 @@ export function useGetAlerts(hospitalId) {
       deviceOffline: data?.deviceOffline || [],
       weakSignal: data?.weakSignal || [],
       stepSkipped: data?.stepSkipped || [],
+      // สรุปรูปแบบข้ามขั้นตอนทั้ง 7 วัน (สถานะเดิม -> ขั้นตอนที่สแกน) + ยอดรวมทั้งหมด
+      stepSkippedPatterns: data?.stepSkippedPatterns || [],
+      stepSkippedTotal: data?.stepSkippedTotal ?? 0,
       alertsLoading: isLoading,
       alertsError: error,
       refreshAlerts: mutate,

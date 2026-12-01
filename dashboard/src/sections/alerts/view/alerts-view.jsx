@@ -32,6 +32,7 @@ import { HospitalContextChip } from 'src/components/hospital-context-chip';
 
 import { deviceName } from 'src/sections/devices/device-constants';
 
+import { StepSkippedSection } from '../step-skipped-section';
 import { STATUS_LABEL, STATUS_COLOR } from '../../fabric/fabric-constants';
 
 // ----------------------------------------------------------------------
@@ -63,6 +64,8 @@ export function AlertsView() {
     deviceOffline,
     weakSignal,
     stepSkipped,
+    stepSkippedPatterns,
+    stepSkippedTotal,
     alertsLoading,
     refreshAlerts,
   } = useGetAlerts(hospitalId);
@@ -79,7 +82,11 @@ export function AlertsView() {
 
   const totalCount = useMemo(
     () =>
-      statusTimeout.length + parLevel.length + deviceOffline.length + weakSignal.length + stepSkipped.length,
+      statusTimeout.length +
+      parLevel.length +
+      deviceOffline.length +
+      weakSignal.length +
+      stepSkipped.length,
     [statusTimeout, parLevel, deviceOffline, weakSignal, stepSkipped]
   );
 
@@ -225,7 +232,9 @@ export function AlertsView() {
                             {device.caretaker_phone ? ` (${device.caretaker_phone})` : ''}
                           </TableCell>
                           <TableCell>
-                            {device.last_heartbeat_at ? fDateTime(device.last_heartbeat_at) : 'ไม่เคยออนไลน์'}
+                            {device.last_heartbeat_at
+                              ? fDateTime(device.last_heartbeat_at)
+                              : 'ไม่เคยออนไลน์'}
                           </TableCell>
                         </TableRow>
                       ))}
@@ -273,35 +282,11 @@ export function AlertsView() {
           )}
 
           {stepSkipped.length > 0 && (
-            <AlertSectionCard
-              icon="solar:danger-triangle-bold-duotone"
-              title="พบผ้าข้ามขั้นตอน"
-              subheader="ผ้าที่ผ่านจุดสแกนโดยไม่มี log ของขั้นตอนก่อนหน้า (7 วันล่าสุด)"
-              count={stepSkipped.length}
-            >
-              <Scrollbar>
-                <TableContainer sx={{ minWidth: 480 }}>
-                  <Table>
-                    <TableHead>
-                      <TableRow>
-                        <TableCell>รหัส EPC</TableCell>
-                        <TableCell>ขั้นตอนที่สแกน</TableCell>
-                        <TableCell>เวลา</TableCell>
-                      </TableRow>
-                    </TableHead>
-                    <TableBody>
-                      {stepSkipped.map((row) => (
-                        <TableRow key={row.id} hover>
-                          <TableCell>{row.epc_code}</TableCell>
-                          <TableCell>{row.event_type}</TableCell>
-                          <TableCell>{fDateTime(row.scanned_at)}</TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </TableContainer>
-              </Scrollbar>
-            </AlertSectionCard>
+            <StepSkippedSection
+              rows={stepSkipped}
+              patterns={stepSkippedPatterns}
+              total={stepSkippedTotal || stepSkipped.length}
+            />
           )}
         </Stack>
       )}

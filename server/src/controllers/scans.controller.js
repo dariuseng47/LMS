@@ -343,6 +343,8 @@ export const washReceiveBatch = asyncHandler(async (req, res) => {
       weight_kg: weightKg,
       is_step_skipped: isStepSkipped,
       synced_from_offline: false,
+      // สถานะก่อน/หลังสแกน — หน้า "แจ้งเตือน" ใช้บอกว่าผ้าข้ามมาจากสถานะไหน
+      metadata: JSON.stringify({ fromStatus: item.status, toStatus: 'WASH' }),
       scanned_at: scannedAt,
     });
 
@@ -708,6 +710,7 @@ export const weightGate = asyncHandler(async (req, res) => {
       sensor_error: sensorError,
       is_step_skipped: isStepSkipped,
       synced_from_offline: false,
+      metadata: JSON.stringify({ fromStatus: item.status, toStatus: 'WASH' }),
       scanned_at: new Date(),
     });
 
@@ -774,6 +777,7 @@ export const bundleCheck = asyncHandler(async (req, res) => {
       rssi_dbm: rssiDbm ?? null,
       is_step_skipped: isStepSkipped,
       synced_from_offline: false,
+      metadata: JSON.stringify({ fromStatus: item.status, toStatus: 'WASH' }),
       scanned_at: new Date(),
     });
 

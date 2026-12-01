@@ -74,6 +74,8 @@ export const stockScan = asyncHandler(async (req, res) => {
       stock_round_id: roundId,
       is_step_skipped: isStepSkipped,
       synced_from_offline: false,
+      // สถานะก่อน/หลังสแกน — หน้า "แจ้งเตือน" ใช้บอกว่าผ้าข้ามมาจากสถานะไหน
+      metadata: JSON.stringify({ fromStatus: item.status, toStatus: stockType }),
       scanned_at: scannedAt,
     });
 
