@@ -10,6 +10,7 @@ import Link from '@mui/material/Link';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
+import Checkbox from '@mui/material/Checkbox';
 import TextField from '@mui/material/TextField';
 import Typography from '@mui/material/Typography';
 import LoadingButton from '@mui/lab/LoadingButton';
@@ -17,6 +18,7 @@ import DialogTitle from '@mui/material/DialogTitle';
 import DialogActions from '@mui/material/DialogActions';
 import DialogContent from '@mui/material/DialogContent';
 import InputAdornment from '@mui/material/InputAdornment';
+import FormControlLabel from '@mui/material/FormControlLabel';
 
 import { fabricCategoryLabel } from 'src/actions/fabric';
 import { useGetParAnalysis } from 'src/actions/restockReport';
@@ -123,18 +125,42 @@ export function ParLevelDialog({
   const [rows, setRows] = useState({});
   const [saving, setSaving] = useState(false);
   const [search, setSearch] = useState('');
+  const [unsetOnly, setUnsetOnly] = useState(false);
 
-  // ล้างคำค้นทุกครั้งที่เปิดกล่องใหม่
+  // ล้างตัวกรองทุกครั้งที่เปิดกล่องใหม่
   useEffect(() => {
-    if (open) setSearch('');
+    if (open) {
+      setSearch('');
+      setUnsetOnly(false);
+    }
   }, [open]);
+
+  // ประเภทที่ "ตั้งจำนวนแล้ว" ยึดตามค่าที่บันทึกไว้ในระบบ (ไม่ใช่ค่าที่กำลังพิมพ์)
+  // เพื่อไม่ให้แถวหายไปทันทีระหว่างกรอกตอนติ๊ก "เฉพาะที่ยังไม่ได้ตั้ง"
+  const savedCategoryIds = useMemo(
+    () =>
+      new Set(
+        (parLevels || [])
+          .filter((p) => Number(p.par_level_qty) > 0)
+          .map((p) => p.fabric_category_id)
+      ),
+    [parLevels]
+  );
+  const unsetCount = useMemo(
+    () => categories.filter((c) => !savedCategoryIds.has(c.id)).length,
+    [categories, savedCategoryIds]
+  );
 
   // พิมพ์ค้นประเภทผ้า (ชื่อประเภท / ชื่อกลุ่ม) — แค่ซ่อนแถว ค่าที่กรอกไว้ยังอยู่และบันทึกครบ
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
-    if (!q) return categories;
-    return categories.filter((c) => fabricCategoryLabel(c).toLowerCase().includes(q));
-  }, [categories, search]);
+    return categories.filter(
+      (c) =>
+        (!unsetOnly || !savedCategoryIds.has(c.id)) &&
+        (!q || fabricCategoryLabel(c).toLowerCase().includes(q))
+    );
+  }, [categories, search, unsetOnly, savedCategoryIds]);
+  const hasFilter = !!search || unsetOnly;
 
   useEffect(() => {
     if (open && !parLevelsLoading && parLevels) {
@@ -213,20 +239,40 @@ export function ParLevelDialog({
               <Button
                 color="inherit"
                 variant="outlined"
-                disabled={!search}
-                onClick={() => setSearch('')}
+                disabled={!hasFilter}
+                onClick={() => {
+                  setSearch('');
+                  setUnsetOnly(false);
+                }}
                 startIcon={<Iconify icon="solar:eraser-bold" />}
                 sx={{ flexShrink: 0 }}
               >
                 ล้าง
               </Button>
             </Stack>
+            <FormControlLabel
+              sx={{ mt: -1 }}
+              control={
+                <Checkbox
+                  size="small"
+                  checked={unsetOnly}
+                  onChange={(e) => setUnsetOnly(e.target.checked)}
+                />
+              }
+              label={
+                <Typography variant="body2">
+                  แสดงเฉพาะประเภทที่ยังไม่ได้ตั้งจำนวน ({unsetCount})
+                </Typography>
+              }
+            />
             {filteredCategories.length === 0 && (
               <Typography
                 variant="body2"
                 sx={{ color: 'text.secondary', textAlign: 'center', py: 3 }}
               >
-                ไม่พบประเภทผ้าที่ตรงกับ &quot;{search}&quot;
+                {search
+                  ? `ไม่พบประเภทผ้าที่ตรงกับ "${search}"${unsetOnly ? ' (ที่ยังไม่ได้ตั้งจำนวน)' : ''}`
+                  : 'ทุกประเภทตั้งจำนวนที่ต้องมีครบแล้ว'}
               </Typography>
             )}
             {filteredCategories.map((c) => {
