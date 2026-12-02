@@ -41,6 +41,14 @@ html {
   height: 100%;
   -webkit-overflow-scrolling: touch;
 }
+/* หน้าสแกนแบบพอดีจอ (useFitViewport) ล็อกไม่ให้ทั้งหน้าเลื่อน — ถอด attribute แล้วกลับมาเลื่อนได้ทันที */
+html[data-fit-viewport-lock],
+html[data-fit-viewport-lock] body {
+  overflow: hidden !important;
+}
+html[data-fit-viewport-lock] {
+  overscroll-behavior: none;
+}
 body,
 #root,
 #root__layout {

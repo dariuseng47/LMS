@@ -2,6 +2,10 @@ import { useRef, useState, useEffect, useLayoutEffect } from 'react';
 
 // ----------------------------------------------------------------------
 
+// ดู global.css: html[data-fit-viewport-lock] -> overflow: hidden ทั้ง html และ body
+const LOCK_ATTR = 'data-fit-viewport-lock';
+let lockCount = 0;
+
 /**
  * ทำให้ส่วนของหน้า "สูงพอดีจอ" แล้วล็อกไม่ให้ทั้งหน้าเลื่อนขึ้นลง — สำหรับหน้าสแกนที่ใช้บนจอทัชสกรีน
  * (เผลอไถจอแล้วหน้าเลื่อนหนีปุ่ม) ส่วนที่ต้องเลื่อนให้เลื่อนเฉพาะในกล่องของตัวเอง (เช่น รายการแท็ก)
@@ -44,24 +48,18 @@ export function useFitViewport({ enabled = true, minHeight = 460, bottomGap = 16
 
   const locked = height !== null;
 
-  // ล็อกการเลื่อนทั้งหน้าระหว่าง fit อยู่ (คืนค่าเดิมตอนออกจากหน้า/สลับแท็บ)
+  // ล็อกการเลื่อนทั้งหน้าระหว่าง fit อยู่ — ใช้ attribute บน <html> + CSS (global.css) แทนการเขียน
+  // inline style แล้วจำค่าเดิมไว้คืน: แบบเดิมชนกับ MUI Modal/Popover/Drawer ที่จำ/คืน body.style.overflow
+  // เหมือนกัน (เช่น เปิด popover อยู่ตอนล็อก -> จำค่า 'hidden' ไว้ -> ออกจากแท็บสแกนแล้วคืน 'hidden'
+  // ทั้งหน้าเลื่อนไม่ได้จนกว่าจะรีโหลด) | นับจำนวนตัวที่ล็อกอยู่ เผื่อมีหลายตัวพร้อมกัน
   useEffect(() => {
     if (!locked) return undefined;
-    const html = document.documentElement;
-    const { body } = document;
-    const prev = {
-      htmlOverflow: html.style.overflow,
-      bodyOverflow: body.style.overflow,
-      overscroll: html.style.overscrollBehavior,
-    };
-    html.style.overflow = 'hidden';
-    body.style.overflow = 'hidden';
-    html.style.overscrollBehavior = 'none'; // กันดึงหน้าเด้ง (pull-to-refresh / bounce) บนจอทัช
+    lockCount += 1;
+    document.documentElement.setAttribute(LOCK_ATTR, '');
     window.scrollTo(0, 0);
     return () => {
-      html.style.overflow = prev.htmlOverflow;
-      body.style.overflow = prev.bodyOverflow;
-      html.style.overscrollBehavior = prev.overscroll;
+      lockCount = Math.max(0, lockCount - 1);
+      if (lockCount === 0) document.documentElement.removeAttribute(LOCK_ATTR);
     };
   }, [locked]);
 
