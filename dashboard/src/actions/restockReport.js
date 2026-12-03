@@ -64,6 +64,8 @@ export function useGetRestockFillHistory(
       days: data?.days ?? [],
       wards: data?.wards ?? [],
       categories: data?.categories ?? [],
+      // 'ชนิดผ้า::วอร์ด' ที่ Par มาจากการเติมผ้าเพิ่มพิเศษ ยังรอยืนยัน — ตารางไฮไลต์เซลล์
+      specialKeys: data?.specialKeys ?? [],
       fillHistoryLoading: isLoading,
       fillHistoryError: error,
       refreshFillHistory: mutate,
@@ -152,6 +154,37 @@ export function useGetRewashAnalysis(hospitalId, { startDate, endDate, buildingI
       rewashLoading: isLoading,
       rewashError: error,
       refreshRewash: mutate,
+    }),
+    [data, error, isLoading, mutate]
+  );
+}
+
+// ประวัติผ้าเพิ่มพิเศษ (แท็บ "ผ้าเพิ่มพิเศษ") — เติมผ้าประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ ระบบตั้ง Par ให้อัตโนมัติ
+// ไม่ส่ง startDate/endDate = ทุกรายการ, status = PENDING | CONFIRMED | EDITED | REMOVED
+export function useGetSpecialParAdditions(
+  hospitalId,
+  { startDate, endDate, buildingId, wardIds, status } = {}
+) {
+  const params = {
+    ...(hospitalId ? { hospitalId } : {}),
+    ...(startDate ? { startDate } : {}),
+    ...(endDate ? { endDate } : {}),
+    ...(buildingId ? { buildingId } : {}),
+    ...(status ? { status } : {}),
+    ...(wardIds && wardIds.length > 0 ? { wardIds: wardIds.join(',') } : {}),
+  };
+  const url = hospitalId ? [endpoints.restockReport.specialAdditions, { params }] : null;
+
+  const { data, isLoading, error, mutate } = useSWR(url, fetcher, swrOptions);
+
+  return useMemo(
+    () => ({
+      items: data?.items ?? [],
+      counts: data?.counts ?? { PENDING: 0, CONFIRMED: 0, EDITED: 0, REMOVED: 0 },
+      truncated: !!data?.truncated,
+      specialAdditionsLoading: isLoading,
+      specialAdditionsError: error,
+      refreshSpecialAdditions: mutate,
     }),
     [data, error, isLoading, mutate]
   );

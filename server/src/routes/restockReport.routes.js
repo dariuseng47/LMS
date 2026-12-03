@@ -6,11 +6,13 @@ import { getRestockReport } from '../controllers/restockReport.controller.js';
 import { getRestockFillHistory } from '../controllers/restockFillHistory.controller.js';
 import { getParAnalysis } from '../controllers/parAnalysis.controller.js';
 import { getRewashAnalysis } from '../controllers/rewashAnalysis.controller.js';
+import { getSpecialParAdditions } from '../controllers/specialParAdditions.controller.js';
 import {
   getRestockReportSchema,
   getFillHistorySchema,
   getParAnalysisSchema,
   getRewashAnalysisSchema,
+  getSpecialAdditionsSchema,
 } from '../schemas/restockReport.schema.js';
 
 const router = Router();
@@ -45,6 +47,14 @@ router.get(
   requirePermission('web.operations.restock_report.view'),
   validateRequest(getRewashAnalysisSchema),
   getRewashAnalysis
+);
+
+// ประวัติผ้าเพิ่มพิเศษ (แท็บ "ผ้าเพิ่มพิเศษ") — เติมผ้าประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ ระบบตั้ง Par ให้อัตโนมัติ
+router.get(
+  '/special-additions',
+  requirePermission('web.operations.restock_report.view'),
+  validateRequest(getSpecialAdditionsSchema),
+  getSpecialParAdditions
 );
 
 export default router;

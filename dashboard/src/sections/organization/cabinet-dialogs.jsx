@@ -3,10 +3,11 @@
 import { z as zod } from 'zod';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
-import { useMemo, useState, useEffect, useCallback } from 'react';
+import { useRef, useMemo, useState, useEffect, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
 import Link from '@mui/material/Link';
+import Alert from '@mui/material/Alert';
 import Stack from '@mui/material/Stack';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
@@ -20,14 +21,24 @@ import DialogContent from '@mui/material/DialogContent';
 import InputAdornment from '@mui/material/InputAdornment';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { fDateTime } from 'src/utils/format-time';
+
+import { varAlpha } from 'src/theme/styles';
 import { fabricCategoryLabel } from 'src/actions/fabric';
 import { useGetParAnalysis } from 'src/actions/restockReport';
-import { createCabinet, updateCabinet, saveParLevels, useGetParLevels } from 'src/actions/cabinets';
+import {
+  createCabinet,
+  updateCabinet,
+  saveParLevels,
+  useGetParLevels,
+  confirmSpecialParLevel,
+} from 'src/actions/cabinets';
 
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 import { Form, Field } from 'src/components/hook-form';
 import { LoadingScreen } from 'src/components/loading-screen';
+import { SpecialParChip } from 'src/components/special-par-chip';
 
 // ----------------------------------------------------------------------
 
@@ -135,6 +146,26 @@ export function ParLevelDialog({
     }
   }, [open]);
 
+  // ผ้าเพิ่มพิเศษ (Par ที่ระบบตั้งให้อัตโนมัติตอนเติม ยังรอยืนยัน) — แถวติดป้าย + ปุ่ม "ยืนยันเป็น Par ปกติ"
+  // แสดงไว้บนสุด แก้จำนวนแล้วบันทึก = ถือว่าแอดมินตั้งเองแล้ว ป้ายหายเอง (server ตัดสินจากจำนวนที่เปลี่ยน)
+  const specialByCategory = useMemo(
+    () =>
+      new Map(
+        (parLevels || [])
+          .filter((p) => p.is_special_pending)
+          .map((p) => [
+            p.fabric_category_id,
+            {
+              addedAt: p.special_added_at,
+              addedBy: p.special_added_by_name,
+              addedQty: p.special_added_qty,
+            },
+          ])
+      ),
+    [parLevels]
+  );
+  const [confirmingId, setConfirmingId] = useState(null);
+
   // ประเภทที่ "ตั้งจำนวนแล้ว" ยึดตามค่าที่บันทึกไว้ในระบบ (ไม่ใช่ค่าที่กำลังพิมพ์)
   // เพื่อไม่ให้แถวหายไปทันทีระหว่างกรอกตอนติ๊ก "เฉพาะที่ยังไม่ได้ตั้ง"
   const savedCategoryIds = useMemo(
@@ -154,23 +185,52 @@ export function ParLevelDialog({
   // พิมพ์ค้นประเภทผ้า (ชื่อประเภท / ชื่อกลุ่ม) — แค่ซ่อนแถว ค่าที่กรอกไว้ยังอยู่และบันทึกครบ
   const filteredCategories = useMemo(() => {
     const q = search.trim().toLowerCase();
-    return categories.filter(
+    const list = categories.filter(
       (c) =>
         (!unsetOnly || !savedCategoryIds.has(c.id)) &&
         (!q || fabricCategoryLabel(c).toLowerCase().includes(q))
     );
-  }, [categories, search, unsetOnly, savedCategoryIds]);
+    // ผ้าเพิ่มพิเศษขึ้นก่อน (sort แบบ stable — ที่เหลือคงลำดับเดิม)
+    return [...list].sort(
+      (a, b) => Number(specialByCategory.has(b.id)) - Number(specialByCategory.has(a.id))
+    );
+  }, [categories, search, unsetOnly, savedCategoryIds, specialByCategory]);
   const hasFilter = !!search || unsetOnly;
 
+  // ตั้งค่าเริ่มต้นจากที่บันทึกไว้ครั้งเดียวต่อการเปิดกล่อง — กดยืนยันผ้าเพิ่มพิเศษแล้วข้อมูลรีเฟรช
+  // ต้องไม่ล้างค่าที่กำลังพิมพ์ค้างไว้
+  const initializedFor = useRef(null);
   useEffect(() => {
-    if (open && !parLevelsLoading && parLevels) {
+    if (!open) {
+      initializedFor.current = null;
+      return;
+    }
+    if (!parLevelsLoading && parLevels && initializedFor.current !== cabinet?.id) {
       const map = {};
       parLevels.forEach((p) => {
         map[p.fabric_category_id] = { qty: p.par_level_qty, warningPct: p.warning_pct };
       });
       setRows(map);
+      initializedFor.current = cabinet?.id;
     }
-  }, [open, parLevels, parLevelsLoading]);
+  }, [open, parLevels, parLevelsLoading, cabinet?.id]);
+
+  const handleConfirmSpecial = useCallback(
+    async (categoryId) => {
+      setConfirmingId(categoryId);
+      try {
+        await confirmSpecialParLevel(cabinet.id, categoryId);
+        toast.success('ยืนยันเป็นจำนวนที่ต้องมีปกติแล้ว');
+        await refreshParLevels();
+        onSaved?.();
+      } catch (error) {
+        toast.error(error?.message || 'ยืนยันไม่สำเร็จ');
+      } finally {
+        setConfirmingId(null);
+      }
+    },
+    [cabinet, refreshParLevels, onSaved]
+  );
 
   const handleChange = (categoryId, field, value) => {
     setRows((prev) => ({
@@ -215,6 +275,22 @@ export function ParLevelDialog({
           <LoadingScreen sx={{ height: 200 }} />
         ) : (
           <Stack spacing={2} sx={{ pt: 1 }}>
+            {specialByCategory.size > 0 && (
+              <Alert
+                severity="info"
+                variant="outlined"
+                icon={<Iconify icon="solar:star-shine-bold-duotone" />}
+                sx={{
+                  borderColor: 'secondary.main',
+                  '& .MuiAlert-icon': { color: 'secondary.main' },
+                }}
+              >
+                มีผ้าเพิ่มพิเศษ {specialByCategory.size} ประเภท — ตู้นี้เดิมไม่ได้ตั้งจำนวนไว้
+                ระบบตั้งให้อัตโนมัติตามจำนวนที่เติมครั้งแรก
+                {!readOnly &&
+                  ' กด "ยืนยัน" เพื่อใช้เป็นจำนวนปกติ หรือแก้จำนวนแล้วบันทึก (ใส่ 0 / ลบจำนวน = เอาออกจากตู้นี้)'}
+              </Alert>
+            )}
             {!readOnly && suggestionByCategory.size > 0 && (
               <Typography variant="caption" sx={{ color: 'text.secondary' }}>
                 ค่าแนะนำคำนวณจากยอดใช้จริงต่อรอบเติมใน 30 วันล่าสุด (+ เผื่อ 20%) — กด
@@ -280,62 +356,88 @@ export function ParLevelDialog({
               const current = rows[c.id]?.qty;
               const showSuggestion =
                 !readOnly && suggestion && Number(current) !== suggestion.suggestedPar;
+              const special = specialByCategory.get(c.id);
+              let rowSx;
+              if (special) {
+                rowSx = {
+                  bgcolor: (theme) => varAlpha(theme.vars.palette.secondary.mainChannel, 0.08),
+                  borderRadius: 1,
+                  p: 1,
+                  mx: -1,
+                };
+              } else if (focusCategoryId === c.id) {
+                rowSx = { bgcolor: 'action.selected', borderRadius: 1, p: 1, mx: -1 };
+              }
               return (
-                <Stack
-                  key={c.id}
-                  direction="row"
-                  spacing={2}
-                  alignItems="flex-start"
-                  sx={
-                    focusCategoryId === c.id
-                      ? { bgcolor: 'action.selected', borderRadius: 1, p: 1, mx: -1 }
-                      : undefined
-                  }
-                >
-                  <TextField
-                    label="ประเภทผ้า"
-                    value={fabricCategoryLabel(c)}
-                    disabled
-                    sx={{ flex: 1 }}
-                    size="small"
-                  />
-                  <TextField
-                    label="จำนวนที่ต้องมี (Par)"
-                    type="number"
-                    size="small"
-                    disabled={readOnly}
-                    value={rows[c.id]?.qty ?? ''}
-                    onChange={(e) => handleChange(c.id, 'qty', e.target.value)}
-                    autoFocus={focusCategoryId === c.id}
-                    sx={{ width: 160 }}
-                    helperText={
-                      showSuggestion ? (
-                        <Box component="span" sx={{ display: 'inline-flex', gap: 0.75 }}>
-                          แนะนำ {suggestion.suggestedPar}
-                          <Link
-                            component="button"
-                            type="button"
-                            variant="caption"
-                            underline="always"
-                            onClick={() =>
-                              handleChange(c.id, 'qty', String(suggestion.suggestedPar))
-                            }
-                          >
-                            ใช้
-                          </Link>
-                        </Box>
-                      ) : undefined
-                    }
-                  />
-                  <TextField
-                    label="% เตือน"
-                    type="number"
-                    size="small"
-                    disabled={readOnly}
-                    value={rows[c.id]?.warningPct ?? 20}
-                    onChange={(e) => handleChange(c.id, 'warningPct', e.target.value)}
-                    sx={{ width: 120 }}
-                  />
+                <Stack key={c.id} spacing={1} sx={rowSx}>
+                  {special && (
+                    <Stack direction="row" spacing={1} alignItems="center" flexWrap="wrap">
+                      <SpecialParChip {...special} />
+                      <Typography variant="caption" sx={{ color: 'text.secondary', flexGrow: 1 }}>
+                        เติมครั้งแรก {special.addedQty} ชิ้น
+                        {special.addedBy ? ` โดย ${special.addedBy}` : ''}
+                        {special.addedAt ? ` · ${fDateTime(special.addedAt)}` : ''}
+                      </Typography>
+                      {!readOnly && (
+                        <LoadingButton
+                          size="small"
+                          variant="soft"
+                          color="secondary"
+                          loading={confirmingId === c.id}
+                          onClick={() => handleConfirmSpecial(c.id)}
+                          startIcon={<Iconify icon="solar:check-circle-bold" width={16} />}
+                        >
+                          ยืนยัน
+                        </LoadingButton>
+                      )}
+                    </Stack>
+                  )}
+                  <Stack direction="row" spacing={2} alignItems="flex-start">
+                    <TextField
+                      label="ประเภทผ้า"
+                      value={fabricCategoryLabel(c)}
+                      disabled
+                      sx={{ flex: 1 }}
+                      size="small"
+                    />
+                    <TextField
+                      label="จำนวนที่ต้องมี (Par)"
+                      type="number"
+                      size="small"
+                      disabled={readOnly}
+                      value={rows[c.id]?.qty ?? ''}
+                      onChange={(e) => handleChange(c.id, 'qty', e.target.value)}
+                      autoFocus={focusCategoryId === c.id}
+                      sx={{ width: 160 }}
+                      helperText={
+                        showSuggestion ? (
+                          <Box component="span" sx={{ display: 'inline-flex', gap: 0.75 }}>
+                            แนะนำ {suggestion.suggestedPar}
+                            <Link
+                              component="button"
+                              type="button"
+                              variant="caption"
+                              underline="always"
+                              onClick={() =>
+                                handleChange(c.id, 'qty', String(suggestion.suggestedPar))
+                              }
+                            >
+                              ใช้
+                            </Link>
+                          </Box>
+                        ) : undefined
+                      }
+                    />
+                    <TextField
+                      label="% เตือน"
+                      type="number"
+                      size="small"
+                      disabled={readOnly}
+                      value={rows[c.id]?.warningPct ?? 20}
+                      onChange={(e) => handleChange(c.id, 'warningPct', e.target.value)}
+                      sx={{ width: 120 }}
+                    />
+                  </Stack>
                 </Stack>
               );
             })}

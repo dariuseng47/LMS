@@ -9,6 +9,7 @@ import {
   listCabinetsSchema,
   updateCabinetSchema,
   upsertParLevelsSchema,
+  confirmSpecialParSchema,
 } from '../schemas/cabinet.schema.js';
 
 const router = Router();
@@ -45,6 +46,13 @@ router.put(
   requirePermission('web.organization.edit'),
   validateRequest(upsertParLevelsSchema),
   cabinetsController.upsertParLevels
+);
+// ยืนยัน Par ที่ระบบตั้งให้อัตโนมัติจากการเติมผ้าเพิ่มพิเศษ เป็น Par ปกติ
+router.post(
+  '/:id/par-levels/confirm-special',
+  requirePermission('web.organization.edit'),
+  validateRequest(confirmSpecialParSchema),
+  cabinetsController.confirmSpecialParLevel
 );
 
 export default router;

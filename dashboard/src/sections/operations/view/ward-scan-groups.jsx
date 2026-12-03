@@ -171,52 +171,62 @@ export const WardPlanCard = memo(({ row, onOpen }) => {
 });
 
 // ประเภทที่สแกนมาแต่ไม่อยู่ในแผนของตู้นี้ — ยังจ่ายได้ แค่เตือนให้เห็น
-export const WardExtraCard = memo(({ row, onOpen }) => (
-  <ButtonBase
-    component="div"
-    onClick={() => onOpen(row)}
-    sx={(theme) => ({
-      p: 1.5,
-      gap: 1.5,
-      width: 1,
-      display: 'flex',
-      textAlign: 'left',
-      alignItems: 'center',
-      borderRadius: 1.5,
-      bgcolor: 'background.paper',
-      border: `1px dashed ${varAlpha(theme.vars.palette.warning.mainChannel, 0.56)}`,
-      '&:hover': { boxShadow: theme.customShadows?.z8 },
-    })}
-  >
-    <Avatar
-      variant="rounded"
+// reason 'noPar' = ตู้ไม่ได้ตั้ง Par ประเภทนี้ไว้ -> บันทึกแล้วเป็น "ผ้าเพิ่มพิเศษ" (server ตั้ง Par ให้อัตโนมัติ)
+export const WardExtraCard = memo(({ row, onOpen }) => {
+  const special = row.reason === 'noPar';
+  const tone = special ? 'secondary' : 'warning';
+  return (
+    <ButtonBase
+      component="div"
+      onClick={() => onOpen(row)}
       sx={(theme) => ({
-        width: 56,
-        height: 56,
+        p: 1.5,
+        gap: 1.5,
+        width: 1,
+        display: 'flex',
+        textAlign: 'left',
+        alignItems: 'center',
         borderRadius: 1.5,
-        color: 'warning.dark',
-        bgcolor: varAlpha(theme.vars.palette.warning.mainChannel, 0.14),
-        [stylesMode.dark]: { color: 'warning.light' },
+        bgcolor: 'background.paper',
+        border: `1px dashed ${varAlpha(theme.vars.palette[tone].mainChannel, 0.56)}`,
+        '&:hover': { boxShadow: theme.customShadows?.z8 },
       })}
     >
-      <Iconify icon="solar:danger-triangle-bold-duotone" width={28} />
-    </Avatar>
-    <Box sx={{ flex: 1, minWidth: 0 }}>
-      <Typography variant="subtitle2" noWrap>
-        {row.name}
-      </Typography>
-      <Typography variant="caption" component="div" noWrap sx={{ color: 'text.secondary' }}>
-        {row.reason === 'full' ? 'ตู้นี้มีประเภทนี้ครบ Par แล้ว' : 'ตู้นี้ไม่ได้ตั้ง Par ประเภทนี้'}
-      </Typography>
-    </Box>
-    <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
-      <Typography variant="h5" sx={{ lineHeight: 1.2 }}>
-        {formatCount(row.scanned)}
-      </Typography>
-      <Label color="warning">นอกแผน</Label>
-    </Stack>
-  </ButtonBase>
-));
+      <Avatar
+        variant="rounded"
+        sx={(theme) => ({
+          width: 56,
+          height: 56,
+          borderRadius: 1.5,
+          color: `${tone}.dark`,
+          bgcolor: varAlpha(theme.vars.palette[tone].mainChannel, 0.14),
+          [stylesMode.dark]: { color: `${tone}.light` },
+        })}
+      >
+        <Iconify
+          icon={special ? 'solar:star-shine-bold-duotone' : 'solar:danger-triangle-bold-duotone'}
+          width={28}
+        />
+      </Avatar>
+      <Box sx={{ flex: 1, minWidth: 0 }}>
+        <Typography variant="subtitle2" noWrap>
+          {row.name}
+        </Typography>
+        <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+          {special
+            ? 'ตู้นี้ไม่ได้ตั้งจำนวนประเภทนี้ไว้ — บันทึกแล้วระบบจะตั้ง Par ให้อัตโนมัติตามจำนวนที่เติม (ไม่นับผ้าที่ย้ายมาจากตู้อื่น)'
+            : 'ตู้นี้มีประเภทนี้ครบ Par แล้ว'}
+        </Typography>
+      </Box>
+      <Stack alignItems="flex-end" spacing={0.5} sx={{ flexShrink: 0 }}>
+        <Typography variant="h5" sx={{ lineHeight: 1.2 }}>
+          {formatCount(row.scanned)}
+        </Typography>
+        <Label color={tone}>{special ? 'เพิ่มพิเศษ' : 'นอกแผน'}</Label>
+      </Stack>
+    </ButtonBase>
+  );
+});
 
 // ----------------------------------------------------------------------
 

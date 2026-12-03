@@ -7,6 +7,7 @@ import { scopedQuery } from '../db/scopedQuery.js';
 import { hasAnyPermission, permKeysForLegacy } from '../utils/permissions.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { closeOpenRewashRecords, REWASH_CLOSE_TYPES } from '../utils/rewash.js';
+import { applySpecialParAdditions, SPECIAL_PAR_SOURCES } from '../utils/specialPar.js';
 
 // Operator-facing scan actions for nativeapp/ — ward dispatch/receive. Simplified vs. the
 // full "1st scan (read cabinet) -> replenish -> 2nd scan (cart -> cabinet)" par-level
@@ -89,6 +90,38 @@ export const wardIssue = asyncHandler(async (req, res) => {
     metadata: JSON.stringify({ cabinetId: cabinet.id, isTransfer, fromCabinetId, roundId: roundId ?? null }),
   });
 
+  // ผ้าเพิ่มพิเศษ — ตู้ไม่ได้ตั้ง Par ของประเภทนี้ไว้ ตั้งให้อัตโนมัติ (ดู utils/specialPar.js)
+  // นับเฉพาะการเติมจากสต๊อกกลาง: ไม่นับผ้าโอนข้ามตู้ และไม่นับชิ้นที่สแกนเจอในตู้ตอนตรวจนับรอบนี้
+  // (ปุ่ม "โอนผ้าเข้าแผนกนี้" — ผ้าอยู่ในตู้จริงอยู่แล้ว ไม่ใช่ของเติมใหม่)
+  let specialPar = null;
+  if (!isTransfer && item.fabric_category_id != null) {
+    try {
+      let auditedInRound = false;
+      if (validatedRoundId) {
+        const [auditRows] = await pool.query(
+          `SELECT 1 FROM scan_logs
+           WHERE round_id = ? AND fabric_item_id = ? AND event_type = 'CABINET_AUDIT' LIMIT 1`,
+          [validatedRoundId, item.id]
+        );
+        auditedInRound = auditRows.length > 0;
+      }
+      if (!auditedInRound) {
+        const changed = await applySpecialParAdditions({
+          tenantId,
+          cabinetId: cabinet.id,
+          countsByCategory: new Map([[item.fabric_category_id, 1]]),
+          roundId: validatedRoundId,
+          userId: req.auth.userId,
+          source: SPECIAL_PAR_SOURCES.APP_ROUND,
+        });
+        specialPar = changed[0] ?? null;
+      }
+    } catch (err) {
+      // จ่ายผ้าสำเร็จไปแล้ว — ตั้ง Par พิเศษไม่สำเร็จไม่ควรทำให้การจ่ายล้ม (ยิงซ้ำจะบันทึกจ่ายซ้ำ)
+      console.error('[ward-issue] special par failed', err);
+    }
+  }
+
   emitToHospital(tenantId, 'scan:ward-issue', {
     fabricItemId: item.id,
     epcCode,
@@ -101,6 +134,7 @@ export const wardIssue = asyncHandler(async (req, res) => {
     epcCode,
     status: 'WARD_CABINET',
     cabinetId: cabinet.id,
+    specialPar,
   });
 });
 
@@ -125,7 +159,8 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
 
   const [parLevelRows] = await pool.query(
     `SELECT cabinet_par_levels.fabric_category_id, cabinet_par_levels.par_level_qty,
-            cabinet_par_levels.warning_pct, fabric_categories.name AS category_name
+            cabinet_par_levels.warning_pct, cabinet_par_levels.is_special_pending,
+            fabric_categories.name AS category_name
      FROM cabinet_par_levels
      JOIN fabric_categories ON fabric_categories.id = cabinet_par_levels.fabric_category_id
      WHERE cabinet_par_levels.cabinet_id = ?`,
@@ -245,9 +280,28 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
       shortageQty: Math.max(row.par_level_qty - actualQty, 0),
       // ผ้าในตู้เกิน Par อยู่แล้วตั้งแต่ก่อนเติม (ไม่ต้องเติมประเภทนี้ — ถ้าเกินบ่อยแปลว่า Par สูงไป)
       overQty: Math.max(actualQty - row.par_level_qty, 0),
-      lowStock: actualQty <= (row.par_level_qty * row.warning_pct) / 100,
+      // ผ้าเพิ่มพิเศษที่ยังรอแอดมินยืนยัน — ไม่ตีเป็น Par ต่ำ (ใช้เป็นครั้งคราว)
+      lowStock: !row.is_special_pending && actualQty <= (row.par_level_qty * row.warning_pct) / 100,
+      isSpecialPending: !!row.is_special_pending,
     };
   });
+
+  // ประเภทที่สแกนเจอในตู้แต่ตู้ไม่ได้ตั้ง Par ไว้ (ผ้าพิเศษจากก่อนมีระบบตั้ง Par อัตโนมัติ) — แสดงด้วย
+  // parLevelQty = null ให้หน้าจอรู้ว่ามีอยู่ ถ้าเติมเพิ่มในรอบนี้จะถูกตั้ง Par พิเศษให้
+  const parCategoryIds = new Set(parLevelRows.map((row) => row.fabric_category_id));
+  for (const [categoryId, actualQty] of actualByCategory) {
+    if (categoryId == null || parCategoryIds.has(categoryId)) continue; // eslint-disable-line no-continue
+    reconciliation.push({
+      fabricCategoryId: categoryId,
+      categoryName: categoryNameById.get(categoryId) ?? 'ไม่ระบุประเภท',
+      parLevelQty: null,
+      actualQty,
+      shortageQty: 0,
+      overQty: 0,
+      lowStock: false,
+      isSpecialPending: false,
+    });
+  }
 
   emitToHospital(tenantId, 'scan:cabinet-audit', {
     cabinetId: cabinet.id,

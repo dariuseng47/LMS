@@ -12,7 +12,10 @@ const swrOptions = {
 };
 
 export function useGetCabinets(hospitalId, departmentId) {
-  const params = { ...(hospitalId ? { hospitalId } : {}), ...(departmentId ? { departmentId } : {}) };
+  const params = {
+    ...(hospitalId ? { hospitalId } : {}),
+    ...(departmentId ? { departmentId } : {}),
+  };
   const url = [endpoints.cabinets.list, { params }];
 
   const { data, isLoading, error, mutate } = useSWR(url, fetcher, swrOptions);
@@ -62,4 +65,10 @@ export function useGetParLevels(cabinetId, hospitalId) {
 
 export async function saveParLevels(cabinetId, parLevels) {
   await axios.put(endpoints.cabinets.parLevels(cabinetId), { parLevels });
+}
+
+// ยืนยัน Par ที่ระบบตั้งให้อัตโนมัติจากการเติมผ้าเพิ่มพิเศษ เป็น Par ปกติ (เอาป้าย "เพิ่มพิเศษ" ออก)
+// (โรงพยาบาลมาจากตู้ — ไม่ต้องส่ง hospitalId เหมือน saveParLevels)
+export async function confirmSpecialParLevel(cabinetId, fabricCategoryId) {
+  await axios.post(endpoints.cabinets.confirmSpecialPar(cabinetId), { fabricCategoryId });
 }

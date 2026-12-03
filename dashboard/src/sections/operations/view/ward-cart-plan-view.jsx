@@ -29,6 +29,7 @@ import { StatCard } from 'src/components/stat-card';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
+import { SpecialParChip } from 'src/components/special-par-chip';
 
 import { WardCartPlanSummaryCard } from './ward-cart-plan-summary-card';
 
@@ -164,7 +165,12 @@ export function WardCartPlanView({ hospitalId, onStartScan }) {
                         <TableBody>
                           {cab.lines.map((line) => (
                             <TableRow key={line.fabricCategoryId} hover>
-                              <TableCell>{line.categoryName}</TableCell>
+                              <TableCell>
+                                <Box sx={{ display: 'flex', alignItems: 'center', gap: 1 }}>
+                                  {line.categoryName}
+                                  {line.isSpecialPending && <SpecialParChip />}
+                                </Box>
+                              </TableCell>
                               <TableCell align="right">{line.parLevelQty}</TableCell>
                               <TableCell align="right">{line.estimatedInCabinetQty}</TableCell>
                               <TableCell align="right">

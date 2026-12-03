@@ -25,7 +25,11 @@ import { SectionAvatar } from './restock-section-avatar';
 import { RestockDateFilterCard } from './restock-date-filter-card';
 import { RestockFillHistoryTable } from './restock-fill-history-table';
 import { RestockFillHistoryPDF } from '../restock-fill-history-report-pdf';
-import { getWardOptions, getBuildingOptions, buildFillHistoryExcelSheets } from './restock-fill-history-utils';
+import {
+  getWardOptions,
+  getBuildingOptions,
+  buildFillHistoryExcelSheets,
+} from './restock-fill-history-utils';
 
 // ----------------------------------------------------------------------
 
@@ -60,12 +64,35 @@ export function RestockFillHistoryCard({ hospitalId, hospitalName }) {
     setSelectedWards([]); // ตัวเลือกวอร์ดเปลี่ยนขอบเขตตามตึก ต้องเคลียร์ของเดิมทิ้ง
   };
 
-  const { range, days, wards, categories, fillHistoryLoading } = useGetRestockFillHistory(hospitalId, {
+  const {
+    range,
+    days,
+    wards,
+    categories: rawCategories,
+    specialKeys,
+    fillHistoryLoading,
+  } = useGetRestockFillHistory(hospitalId, {
     startDateTime: startDate ? startDate.format('YYYY-MM-DD HH:mm:ss') : undefined,
     endDateTime: endDate ? endDate.format('YYYY-MM-DD HH:mm:ss') : undefined,
     buildingId: building?.id,
     wardIds: selectedWards.map((w) => w.id),
   });
+
+  // ผ้าเพิ่มพิเศษ (Par ตั้งอัตโนมัติตอนเติม รอยืนยัน) — ตารางบนเว็บไฮไลต์รายเซลล์ ส่วน PDF / Excel
+  // ต่อท้ายชื่อชนิดผ้าว่า "(เพิ่มพิเศษ)" แทน
+  const specialSet = useMemo(() => new Set(specialKeys), [specialKeys]);
+  const categories = useMemo(() => {
+    const specialCategoryIds = new Set(specialKeys.map((key) => key.split('::')[0]));
+    return rawCategories.map((cat) => ({
+      ...cat,
+      isSpecial: specialCategoryIds.has(String(cat.id)),
+    }));
+  }, [rawCategories, specialKeys]);
+  const exportCategories = useMemo(
+    () =>
+      categories.map((cat) => (cat.isSpecial ? { ...cat, name: `${cat.name} (เพิ่มพิเศษ)` } : cat)),
+    [categories]
+  );
 
   const scopeLabel =
     selectedWards.length > 0
@@ -80,7 +107,13 @@ export function RestockFillHistoryCard({ hospitalId, hospitalName }) {
 
   const handleExportExcel = () => {
     if (days.length === 0) return;
-    const sheets = buildFillHistoryExcelSheets({ days, wards, categories, hospitalName, scopeLabel });
+    const sheets = buildFillHistoryExcelSheets({
+      days,
+      wards,
+      categories: exportCategories,
+      hospitalName,
+      scopeLabel,
+    });
     exportSheetsToExcel({ fileName: exportFileBase, sheets });
   };
 
@@ -149,7 +182,7 @@ export function RestockFillHistoryCard({ hospitalId, hospitalName }) {
                           scopeLabel={scopeLabel}
                           days={days}
                           wards={wards}
-                          categories={categories}
+                          categories={exportCategories}
                         />
                       }
                       fileName={`${exportFileBase}.pdf`}
@@ -200,7 +233,15 @@ export function RestockFillHistoryCard({ hospitalId, hospitalName }) {
           />
         </Card>
       ) : (
-        days.map((day) => <RestockFillHistoryTable key={day.date} day={day} wards={wards} categories={categories} />)
+        days.map((day) => (
+          <RestockFillHistoryTable
+            key={day.date}
+            day={day}
+            wards={wards}
+            categories={categories}
+            specialSet={specialSet}
+          />
+        ))
       )}
     </Stack>
   );

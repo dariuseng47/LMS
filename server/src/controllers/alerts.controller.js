@@ -63,6 +63,8 @@ export const listAlerts = asyncHandler(async (req, res) => {
        GROUP BY current_location_id, fabric_category_id
      ) cur ON cur.current_location_id = cpl.cabinet_id AND cur.fabric_category_id = cpl.fabric_category_id
      WHERE c.hospital_id = ?
+       -- ผ้าเพิ่มพิเศษที่ยังรอแอดมินยืนยัน (ใช้เป็นครั้งคราว) ไม่แจ้งเตือน Par ต่ำ ดู utils/specialPar.js
+       AND cpl.is_special_pending = FALSE
        AND COALESCE(cur.qty, 0) <= cpl.par_level_qty * cpl.warning_pct / 100
      ORDER BY current_qty ASC`,
     [tenantId, tenantId]

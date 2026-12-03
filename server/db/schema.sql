@@ -76,6 +76,9 @@ CREATE TABLE IF NOT EXISTS cabinet_par_levels (
   fabric_category_id  BIGINT UNSIGNED NOT NULL,
   par_level_qty       INT UNSIGNED NOT NULL,
   warning_pct         TINYINT UNSIGNED NOT NULL DEFAULT 20,
+  -- ผ้าเพิ่มพิเศษ (ตั้ง Par ให้อัตโนมัติตอนเติม) ยังรอแอดมินยืนยัน — ดู migrations/043_special_par_additions.sql
+  is_special_pending  BOOLEAN NOT NULL DEFAULT FALSE,
+  special_addition_id BIGINT UNSIGNED NULL,
   FOREIGN KEY (cabinet_id) REFERENCES cabinets(id),
   FOREIGN KEY (fabric_category_id) REFERENCES fabric_categories(id)
 );
@@ -269,6 +272,34 @@ CREATE TABLE IF NOT EXISTS ward_issue_rounds (
   FOREIGN KEY (hospital_id) REFERENCES hospitals(id),
   FOREIGN KEY (cabinet_id) REFERENCES cabinets(id),
   FOREIGN KEY (user_id) REFERENCES users(id)
+);
+
+-- ประวัติ "ผ้าเพิ่มพิเศษ" — เติมผ้าประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ ระบบตั้ง Par ให้อัตโนมัติ ดู migrations/043
+CREATE TABLE IF NOT EXISTS cabinet_par_special_additions (
+  id                  BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+  hospital_id         BIGINT UNSIGNED NOT NULL,
+  cabinet_id          BIGINT UNSIGNED NOT NULL,
+  fabric_category_id  BIGINT UNSIGNED NOT NULL,
+  -- รอบจ่ายผ้า (แอป: ตรวจนับตู้ -> เติม) — NULL = เติมจากหน้าเว็บ "สแกนรับ-ส่งผ้า" (ไม่มีรอบ)
+  round_id            BIGINT UNSIGNED NULL,
+  source              ENUM('APP_ROUND','WEB_BATCH') NOT NULL,
+  -- จำนวนที่เติมครั้งแรก = Par ที่ตั้งให้อัตโนมัติ
+  added_qty           INT UNSIGNED NOT NULL,
+  user_id             BIGINT UNSIGNED NOT NULL,
+  created_at          DATETIME DEFAULT CURRENT_TIMESTAMP,
+  -- PENDING รอยืนยัน | CONFIRMED แอดมินยืนยันเป็น Par ปกติ | EDITED แอดมินแก้จำนวน | REMOVED แอดมินลบ Par ออก
+  status              ENUM('PENDING','CONFIRMED','EDITED','REMOVED') NOT NULL DEFAULT 'PENDING',
+  final_par_qty       INT UNSIGNED NULL,
+  resolved_at         DATETIME NULL,
+  resolved_by         BIGINT UNSIGNED NULL,
+  INDEX idx_cpsa_hospital_created (hospital_id, created_at),
+  INDEX idx_cpsa_cabinet_category (cabinet_id, fabric_category_id),
+  FOREIGN KEY (hospital_id) REFERENCES hospitals(id),
+  FOREIGN KEY (cabinet_id) REFERENCES cabinets(id),
+  FOREIGN KEY (fabric_category_id) REFERENCES fabric_categories(id),
+  FOREIGN KEY (round_id) REFERENCES ward_issue_rounds(id),
+  FOREIGN KEY (user_id) REFERENCES users(id),
+  FOREIGN KEY (resolved_by) REFERENCES users(id)
 );
 
 -- "รับผ้าหลังซัก & ชั่งน้ำหนักผ้า" — จุดอ่าน RFID ที่ประตูชั่งน้ำหนัก: สแกนหลาย EPC พร้อมกันเป็นชุด

@@ -91,7 +91,7 @@ export const getWardOutstanding = asyncHandler(async (req, res) => {
   const cabinetIds = cabinetRows.map((c) => c.id);
   const [parRows] = cabinetIds.length
     ? await pool.query(
-        `SELECT cabinet_id, fabric_category_id, par_level_qty
+        `SELECT cabinet_id, fabric_category_id, par_level_qty, is_special_pending
          FROM cabinet_par_levels
          WHERE cabinet_id IN (?)`,
         [cabinetIds]
@@ -121,6 +121,7 @@ export const getWardOutstanding = asyncHandler(async (req, res) => {
         inCabinetQty: 0,
         inUseQty: 0,
         parLevelQty: null,
+        isSpecialPending: false,
         age: { d1: 0, d3: 0, d7: 0, over7: 0 },
         oldestAt: null,
         newestAt: null,
@@ -145,7 +146,9 @@ export const getWardOutstanding = asyncHandler(async (req, res) => {
 
   // ประเภทที่ตั้ง Par ไว้แต่ไม่มีผ้าค้างเลย ก็ต้องมีบรรทัด (qty 0) — ให้เห็นว่าตู้นั้นว่าง
   for (const row of parRows) {
-    lineFor(row.cabinet_id, row.fabric_category_id).parLevelQty = Number(row.par_level_qty);
+    const line = lineFor(row.cabinet_id, row.fabric_category_id);
+    line.parLevelQty = Number(row.par_level_qty);
+    line.isSpecialPending = !!row.is_special_pending;
   }
 
   return res.json({

@@ -46,6 +46,7 @@ import { RestockParAnalysisCard } from './restock-par-analysis-card';
 import { RestockFillHistoryCard } from './restock-fill-history-card';
 import { RestockRewashHistoryCard } from './restock-rewash-history-card';
 import { RestockBuildingSummaryCard } from './restock-building-summary-card';
+import { RestockSpecialAdditionsCard } from './restock-special-additions-card';
 
 // ----------------------------------------------------------------------
 
@@ -89,6 +90,11 @@ const DETAIL_TABS = [
     value: 'rewash',
     label: 'ประวัติผ้าส่งซักใหม่',
     icon: <Iconify icon="solar:refresh-circle-bold-duotone" width={22} />,
+  },
+  {
+    value: 'special',
+    label: 'ผ้าเพิ่มพิเศษ',
+    icon: <Iconify icon="solar:star-shine-bold-duotone" width={22} />,
   },
 ];
 
@@ -368,6 +374,10 @@ export function OperationsRestockReportView() {
 
               {tabs.value === 'rewash' && (
                 <RestockRewashHistoryCard hospitalId={hospitalId} hospitalName={hospitalName} />
+              )}
+
+              {tabs.value === 'special' && (
+                <RestockSpecialAdditionsCard hospitalId={hospitalId} hospitalName={hospitalName} />
               )}
             </>
           )}

@@ -13,7 +13,13 @@ import {
 } from '../../src/api/operations.api';
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
-import { buildParFillRows, PAR_STATUS_META, ParFillProgress } from '../../src/components/ParFillProgress';
+import {
+  buildParFillRows,
+  isTransferInfo,
+  PAR_STATUS_META,
+  ParFillProgress,
+  SpecialParTag,
+} from '../../src/components/ParFillProgress';
 import { ScannedTagChip } from '../../src/components/ScannedTagChip';
 import { ScannerInput } from '../../src/components/ScannerInput';
 import { ScreenContainer } from '../../src/components/ScreenContainer';
@@ -71,8 +77,11 @@ export default function WardScreen() {
   // ผ้าในตู้ตอนยืนเติมหน้าตู้)
   const [issueInfoByEpc, setIssueInfoByEpc] = useState({});
   const [issuedByCategory, setIssuedByCategory] = useState({});
+  // เฉพาะที่เติมจากสต๊อกกลาง (ไม่นับผ้าโอนข้ามตู้) — ใช้คาดจำนวน Par ที่ระบบจะตั้งให้ผ้าเพิ่มพิเศษ
+  const [issuedFreshByCategory, setIssuedFreshByCategory] = useState({});
   const [auditedCodes, setAuditedCodes] = useState(() => new Set());
   const [skippedInCabinet, setSkippedInCabinet] = useState(() => new Set());
+  // ถามยืนยันก่อนจ่าย: เติมเกิน Par และ/หรือ ผ้าเพิ่มพิเศษ (ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้)
   const [overParConfirmVisible, setOverParConfirmVisible] = useState(false);
   const lookupInFlight = useRef(new Set());
 
@@ -98,6 +107,7 @@ export default function WardScreen() {
     setEmptyAuditVisible(false);
     setAuditedCodes(new Set());
     setIssuedByCategory({});
+    setIssuedFreshByCategory({});
   };
 
   // ดึงชนิดผ้าของ EPC ที่เพิ่งสแกนเข้าลิสต์ขั้นที่ 2 เป็นก้อน (endpoint รับได้ 500 ต่อครั้ง)
@@ -114,7 +124,13 @@ export default function WardScreen() {
         .then(({ items = [], notFound = [] }) => {
           const next = {};
           items.forEach((item) => {
-            next[item.epcCode] = { categoryId: item.fabricCategoryId, categoryName: item.categoryName };
+            next[item.epcCode] = {
+              categoryId: item.fabricCategoryId,
+              categoryName: item.categoryName,
+              // ตำแหน่งปัจจุบัน — แยกผ้าโอนข้ามตู้ออกจากการนับผ้าเพิ่มพิเศษ
+              locationType: item.currentLocationType,
+              locationId: item.currentLocationId,
+            };
           });
           notFound.forEach((code) => {
             next[code] = { notFound: true };
@@ -140,10 +156,12 @@ export default function WardScreen() {
       buildParFillRows({
         reconciliation: auditResult?.reconciliation ?? [],
         savedByCategory: issuedByCategory,
+        savedFreshByCategory: issuedFreshByCategory,
         pendingCodes: issueEpcCodes,
         infoByEpc: issueInfoByEpc,
+        cabinetId,
       }),
-    [auditResult, issuedByCategory, issueEpcCodes, issueInfoByEpc]
+    [auditResult, issuedByCategory, issuedFreshByCategory, issueEpcCodes, issueInfoByEpc, cabinetId]
   );
 
   const handleSelectCabinet = (id) => {
@@ -272,6 +290,7 @@ export default function WardScreen() {
 
   // กดยืนยันจ่าย — ถ้าหลังเติมจะเกิน Par ชนิดไหน ถามยืนยันก่อน (ไม่บล็อก: บางวอร์ดตั้งใจเติมเผื่อ
   // ส่วนที่เกินถูกเก็บเป็นสถิติให้แอดมินดูในแท็บ "วิเคราะห์ Par" บนเว็บอยู่แล้ว)
+  // ผ้าเพิ่มพิเศษ (ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้) ก็ถามยืนยันในกล่องเดียวกัน — server ตั้ง Par ให้อัตโนมัติ
   const handleIssueConfirm = () => {
     if (!cabinetId) {
       setFeedback({ type: 'error', message: 'กรุณาเลือกตู้ปลายทาง' });
@@ -281,7 +300,7 @@ export default function WardScreen() {
       setFeedback({ type: 'error', message: 'ยังไม่มีรายการผ้าที่จะจ่าย — สแกนหรือกรอกรหัสก่อน' });
       return;
     }
-    if (parFill.overRows.length > 0) {
+    if (parFill.overRows.length > 0 || parFill.specialRows.length > 0) {
       setOverParConfirmVisible(true);
       return;
     }
@@ -315,10 +334,29 @@ export default function WardScreen() {
       });
       return next;
     });
+    setIssuedFreshByCategory((prev) => {
+      const next = { ...prev };
+      succeeded.forEach((result) => {
+        const info = issueInfoByEpc[result.epcCode];
+        if (info?.categoryId != null && !isTransferInfo(info, cabinetId)) {
+          next[info.categoryId] = (next[info.categoryId] || 0) + 1;
+        }
+      });
+      return next;
+    });
     setIssueEpcCodes(failed.map((f) => f.code));
+    // ประเภทที่ server ตั้ง Par พิเศษให้ใหม่ในครั้งนี้ (ward-issue คืน specialPar.created)
+    const specialCreated = new Set(
+      succeeded
+        .filter((r) => r.specialPar?.created)
+        .map((r) => issueInfoByEpc[r.epcCode]?.categoryName)
+        .filter(Boolean)
+    );
+    const specialNote =
+      specialCreated.size > 0 ? ` · เพิ่มพิเศษ (ตั้ง Par อัตโนมัติ): ${[...specialCreated].join(', ')}` : '';
     setFeedback(
       failed.length === 0
-        ? { type: 'success', message: `จ่ายผ้าเข้าตู้สำเร็จ ${succeeded.length} ชิ้น` }
+        ? { type: 'success', message: `จ่ายผ้าเข้าตู้สำเร็จ ${succeeded.length} ชิ้น${specialNote}` }
         : {
             type: 'error',
             message: `สำเร็จ ${succeeded.length} ชิ้น · ไม่สำเร็จ ${failed.length} ชิ้น (${failed[0].message})`,
@@ -597,12 +635,20 @@ export default function WardScreen() {
                 <View style={styles.reconList}>
                   {auditResult.reconciliation.map((row) => (
                     <View key={row.fabricCategoryId} style={styles.reconRow}>
-                      <Text style={[type.body1, styles.reconCategory]} numberOfLines={1}>
-                        {row.categoryName}
-                      </Text>
+                      <View style={styles.reconCategoryWrap}>
+                        <Text style={[type.body1, styles.reconCategoryName]} numberOfLines={1}>
+                          {row.categoryName}
+                        </Text>
+                        {row.isSpecialPending ? <SpecialParTag /> : null}
+                      </View>
                       <Text style={[type.subtitle1, styles.reconQty, row.lowStock && styles.reconQtyLow]}>
-                        {row.actualQty}/{row.parLevelQty}
+                        {row.parLevelQty == null ? row.actualQty : `${row.actualQty}/${row.parLevelQty}`}
                       </Text>
+                      {row.parLevelQty == null ? (
+                        <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.noPar.bg }]}>
+                          <Text style={[type.caption, { color: PAR_STATUS_META.noPar.color }]}>ไม่มี Par</Text>
+                        </View>
+                      ) : null}
                       {row.lowStock ? (
                         <View style={styles.lowStockBadge}>
                           <MaterialCommunityIcons name="alert-outline" size={13} color={brand.warning.dark} />
@@ -746,29 +792,63 @@ export default function WardScreen() {
               contentContainerStyle={styles.modalWrap}
             >
               <View style={styles.modalCard}>
-                <View style={styles.overParTitleRow}>
-                  <MaterialCommunityIcons name="arrow-up-circle-outline" size={22} color={PAR_STATUS_META.over.color} />
-                  <Text style={[type.subtitle1, styles.modalTitle]}>เติมเกิน Par</Text>
-                </View>
-                <View style={styles.reconList}>
-                  {parFill.overRows.map((row) => (
-                    <View key={row.categoryId} style={styles.reconRow}>
-                      <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
-                        {row.categoryName}
-                      </Text>
-                      <Text style={[type.caption, styles.stepHint]}>
-                        {row.after}/{row.par}
-                      </Text>
-                      <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.over.bg }]}>
-                        <Text style={[type.caption, { color: PAR_STATUS_META.over.color }]}>เกิน {row.diff}</Text>
-                      </View>
+                {parFill.specialRows.length > 0 ? (
+                  <>
+                    <View style={styles.overParTitleRow}>
+                      <MaterialCommunityIcons
+                        name="star-four-points-outline"
+                        size={22}
+                        color={PAR_STATUS_META.special.color}
+                      />
+                      <Text style={[type.subtitle1, styles.modalTitle]}>เพิ่มผ้าเป็นกรณีพิเศษ</Text>
                     </View>
-                  ))}
-                </View>
-                <Text style={[type.body2, styles.stepHint]}>
-                  ถ้าตั้งใจเติมเผื่อ กดยืนยันได้เลย ระบบจะเก็บยอดที่เกินเป็นสถิติให้แอดมินใช้ปรับ Par
-                  — หรือกลับไปเอาผ้าส่วนที่เกินออกจากรายการก่อน
-                </Text>
+                    <View style={styles.reconList}>
+                      {parFill.specialRows.map((row) => (
+                        <View key={row.categoryId} style={styles.reconRow}>
+                          <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
+                            {row.categoryName}
+                          </Text>
+                          <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.special.bg }]}>
+                            <Text style={[type.caption, { color: PAR_STATUS_META.special.color }]}>
+                              ตั้ง Par = {row.autoPar}
+                            </Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={[type.body2, styles.stepHint]}>
+                      ตู้นี้ไม่ได้ตั้งจำนวนผ้าประเภทนี้ไว้ ระบบจะตั้งจำนวนที่ต้องมี (Par) ให้อัตโนมัติตามจำนวนที่เติม
+                      ครั้งนี้ และบันทึกว่าเป็นการเพิ่มกรณีพิเศษ ให้แอดมินตรวจสอบ/ยืนยันบนเว็บ
+                    </Text>
+                  </>
+                ) : null}
+                {parFill.overRows.length > 0 ? (
+                  <>
+                    <View style={styles.overParTitleRow}>
+                      <MaterialCommunityIcons name="arrow-up-circle-outline" size={22} color={PAR_STATUS_META.over.color} />
+                      <Text style={[type.subtitle1, styles.modalTitle]}>เติมเกิน Par</Text>
+                    </View>
+                    <View style={styles.reconList}>
+                      {parFill.overRows.map((row) => (
+                        <View key={row.categoryId} style={styles.reconRow}>
+                          <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
+                            {row.categoryName}
+                          </Text>
+                          <Text style={[type.caption, styles.stepHint]}>
+                            {row.after}/{row.par}
+                          </Text>
+                          <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.over.bg }]}>
+                            <Text style={[type.caption, { color: PAR_STATUS_META.over.color }]}>เกิน {row.diff}</Text>
+                          </View>
+                        </View>
+                      ))}
+                    </View>
+                    <Text style={[type.body2, styles.stepHint]}>
+                      ถ้าตั้งใจเติมเผื่อ กดยืนยันได้เลย ระบบจะเก็บยอดที่เกินเป็นสถิติให้แอดมินใช้ปรับ Par
+                      — หรือกลับไปเอาผ้าส่วนที่เกินออกจากรายการก่อน
+                    </Text>
+                  </>
+                ) : null}
                 <View style={styles.modalActions}>
                   <AppButton
                     variant="text"
@@ -778,7 +858,11 @@ export default function WardScreen() {
                     กลับไปแก้ไข
                   </AppButton>
                   <AppButton variant="filled" onPress={submitIssue} style={styles.modalActionButton}>
-                    ยืนยันเติมเกิน
+                    {parFill.overRows.length > 0 && parFill.specialRows.length > 0
+                      ? 'ยืนยันจ่ายผ้า'
+                      : parFill.overRows.length > 0
+                        ? 'ยืนยันเติมเกิน'
+                        : 'ยืนยันเพิ่มพิเศษ'}
                   </AppButton>
                 </View>
               </View>
@@ -1040,6 +1124,16 @@ const styles = StyleSheet.create({
   },
   reconCategory: {
     flex: 1,
+    color: brand.grey[800],
+  },
+  reconCategoryWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  reconCategoryName: {
+    flexShrink: 1,
     color: brand.grey[800],
   },
   reconQty: {

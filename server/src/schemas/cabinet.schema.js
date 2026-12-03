@@ -39,3 +39,10 @@ export const upsertParLevelsSchema = z.object({
       .min(1),
   }),
 });
+
+export const confirmSpecialParSchema = z.object({
+  params: z.object({ id: z.coerce.number().int().positive() }),
+  body: z.object({
+    fabricCategoryId: z.coerce.number().int().positive(),
+  }),
+});

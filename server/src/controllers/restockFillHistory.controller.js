@@ -93,7 +93,8 @@ async function fetchRoundScanLogs(roundIds) {
 async function fetchParLevelsForCabinets(cabinetIds) {
   if (cabinetIds.length === 0) return [];
   const [rows] = await pool.query(
-    `SELECT cpl.cabinet_id, cpl.fabric_category_id AS category_id, cpl.par_level_qty, fc.name AS category_name
+    `SELECT cpl.cabinet_id, cpl.fabric_category_id AS category_id, cpl.par_level_qty, cpl.is_special_pending,
+            fc.name AS category_name
      FROM cabinet_par_levels cpl
      JOIN fabric_categories fc ON fc.id = cpl.fabric_category_id
      WHERE cpl.cabinet_id IN (${cabinetIds.map(() => '?').join(',')})`,
@@ -187,7 +188,16 @@ export function buildFillHistoryDays({ rounds, scanLogs, parLevelRows, cabinetTo
     )
     .map((w) => ({ id: w.wardId, name: w.wardName, buildingId: w.buildingId, buildingName: w.buildingName }));
 
-  return { days, wards, categories };
+  // (ชนิดผ้า::วอร์ด) ที่ Par มาจากการเติมผ้าเพิ่มพิเศษ ยังรอแอดมินยืนยัน — หน้าเว็บไฮไลต์เซลล์
+  const specialKeys = [
+    ...new Set(
+      parLevelRows
+        .filter((row) => row.is_special_pending && cabinetToWard.has(row.cabinet_id))
+        .map((row) => `${row.category_id}::${cabinetToWard.get(row.cabinet_id)}`)
+    ),
+  ];
+
+  return { days, wards, categories, specialKeys };
 }
 
 /**
@@ -213,7 +223,7 @@ export const getRestockFillHistory = asyncHandler(async (req, res) => {
   ]);
   const scanLogs = await fetchRoundScanLogs(rounds.map((r) => r.id));
 
-  const { days, wards, categories } = buildFillHistoryDays({
+  const { days, wards, categories, specialKeys } = buildFillHistoryDays({
     rounds,
     scanLogs,
     parLevelRows,
@@ -221,5 +231,5 @@ export const getRestockFillHistory = asyncHandler(async (req, res) => {
     scopeWards,
   });
 
-  return res.json({ range: { from, to }, days, wards, categories });
+  return res.json({ range: { from, to }, days, wards, categories, specialKeys });
 });

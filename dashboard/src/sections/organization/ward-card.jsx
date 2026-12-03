@@ -17,6 +17,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 
 import { deleteCabinet } from 'src/actions/cabinets';
 
+import { Label } from 'src/components/label';
 import { toast } from 'src/components/snackbar';
 import { Iconify } from 'src/components/iconify';
 
@@ -101,7 +102,10 @@ export function WardCard({
           </Box>
         )}
 
-        <Avatar variant="rounded" sx={{ width: 36, height: 36, bgcolor: 'success.lighter', color: 'success.darker' }}>
+        <Avatar
+          variant="rounded"
+          sx={{ width: 36, height: 36, bgcolor: 'success.lighter', color: 'success.darker' }}
+        >
           <Iconify icon="solar:hospital-bold-duotone" width={20} />
         </Avatar>
 
@@ -145,7 +149,11 @@ export function WardCard({
               }}
             >
               <Stack direction="row" alignItems="center" spacing={1}>
-                <Iconify icon="solar:box-bold-duotone" width={22} sx={{ color: 'text.secondary' }} />
+                <Iconify
+                  icon="solar:box-bold-duotone"
+                  width={22}
+                  sx={{ color: 'text.secondary' }}
+                />
                 <Typography
                   variant="subtitle2"
                   sx={{
@@ -177,7 +185,18 @@ export function WardCard({
                 size="small"
                 fullWidth
                 variant="outlined"
+                // มีผ้าเพิ่มพิเศษ (Par ตั้งอัตโนมัติตอนเติม) รอยืนยัน — ปุ่มเปลี่ยนสีให้แอดมินเห็นจากหน้านี้เลย
+                color={cabinet.special_pending_count > 0 ? 'secondary' : 'primary'}
                 startIcon={<Iconify icon="solar:t-shirt-bold-duotone" width={14} />}
+                endIcon={
+                  cabinet.special_pending_count > 0 ? (
+                    <Tooltip title="มีผ้าเพิ่มพิเศษรอยืนยัน (ระบบตั้งจำนวนที่ต้องมีให้อัตโนมัติตอนเติมผ้า)">
+                      <Label color="secondary" variant="filled" sx={{ height: 18, px: 0.75 }}>
+                        พิเศษ {cabinet.special_pending_count}
+                      </Label>
+                    </Tooltip>
+                  ) : undefined
+                }
                 onClick={() => openParLevel(cabinet)}
               >
                 จำนวนผ้า
@@ -215,6 +234,7 @@ export function WardCard({
         hospitalId={hospitalId}
         categories={categories}
         readOnly={!canEdit}
+        onSaved={onCabinetsChanged}
       />
     </Card>
   );

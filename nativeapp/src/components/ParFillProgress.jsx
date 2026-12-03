@@ -11,17 +11,43 @@ export const PAR_STATUS_META = {
   full: { color: sage.text, bg: sage.tint, bar: brand.success.main },
   over: { color: brand.info.dark, bg: alpha(brand.info.main, 0.14), bar: brand.info.main },
   noPar: { color: brand.grey[600], bg: brand.grey[200], bar: brand.grey[400] },
+  // ผ้าเพิ่มพิเศษ — ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ ระบบตั้ง Par ให้อัตโนมัติ (รอแอดมินยืนยัน)
+  special: { color: brand.secondary.dark, bg: alpha(brand.secondary.main, 0.14), bar: brand.secondary.main },
 };
+
+// ป้ายเล็ก "พิเศษ" ข้างชื่อประเภท — Par ของตู้นี้มาจากการเติมผ้าเพิ่มพิเศษ ยังรอแอดมินยืนยัน
+export function SpecialParTag() {
+  return (
+    <View style={[styles.specialTag, { backgroundColor: PAR_STATUS_META.special.bg }]}>
+      <MaterialCommunityIcons name="star-four-points-outline" size={11} color={PAR_STATUS_META.special.color} />
+      <Text style={[type.caption, { color: PAR_STATUS_META.special.color }]}>พิเศษ</Text>
+    </View>
+  );
+}
 
 /**
  * คำนวณ "หลังเติม" ต่อชนิดผ้าของขั้นที่ 2 (หยิบผ้าจากรถเข้าตู้) เทียบกับ Par
- * @param reconciliation ผลตรวจนับขั้นที่ 1 (actualQty/parLevelQty ต่อชนิดผ้า)
+ * @param reconciliation ผลตรวจนับขั้นที่ 1 (actualQty/parLevelQty ต่อชนิดผ้า — parLevelQty null = ตู้ไม่ได้ตั้ง Par
+ *   แต่สแกนเจอผ้าประเภทนั้นในตู้, isSpecialPending = Par มาจากการเติมผ้าเพิ่มพิเศษ ยังรอแอดมินยืนยัน)
  * @param savedByCategory { [categoryId]: จำนวนที่จ่ายเข้าตู้สำเร็จแล้วในรอบนี้ }
+ * @param savedFreshByCategory { [categoryId]: เฉพาะที่เติมจากสต๊อกกลาง (ไม่นับผ้าโอนข้ามตู้) }
  * @param pendingCodes EPC ที่สแกนรอยืนยัน
- * @param infoByEpc { [epc]: { categoryId, categoryName } | { notFound: true } | { error: true } }
+ * @param infoByEpc { [epc]: { categoryId, categoryName, locationType, locationId } | { notFound: true } | { error: true } }
+ * @param cabinetId ตู้ปลายทาง — ใช้แยกผ้าโอนข้ามตู้ (อยู่ตู้อื่น) ออกจากการนับผ้าเพิ่มพิเศษ
+ *
+ * ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ = "ผ้าเพิ่มพิเศษ" (status 'special'): server จะตั้ง Par ให้อัตโนมัติ = จำนวนที่เติม
+ * จากสต๊อกกลางในรอบนี้ (ดู server/src/utils/specialPar.js) — autoPar = ค่าที่คาดว่าจะถูกตั้ง
  */
-export function buildParFillRows({ reconciliation, savedByCategory, pendingCodes, infoByEpc }) {
+export function buildParFillRows({
+  reconciliation,
+  savedByCategory,
+  savedFreshByCategory = {},
+  pendingCodes,
+  infoByEpc,
+  cabinetId,
+}) {
   const pendingByCategory = new Map();
+  const pendingFreshByCategory = new Map();
   const extraNames = new Map();
   let checking = 0;
   let notFound = 0;
@@ -33,11 +59,40 @@ export function buildParFillRows({ reconciliation, savedByCategory, pendingCodes
       notFound += 1;
     } else if (info.categoryId != null) {
       pendingByCategory.set(info.categoryId, (pendingByCategory.get(info.categoryId) || 0) + 1);
-      extraNames.set(info.categoryId, info.categoryName);
+      if (!isTransferInfo(info, cabinetId)) {
+        pendingFreshByCategory.set(info.categoryId, (pendingFreshByCategory.get(info.categoryId) || 0) + 1);
+      }
     }
   }
+  // ชื่อประเภทจากผ้าทุกชิ้นที่ตรวจแล้ว (รวมที่จ่ายสำเร็จไปแล้ว — ไม่อยู่ใน pendingCodes)
+  Object.values(infoByEpc).forEach((info) => {
+    if (info?.categoryId != null && info.categoryName) extraNames.set(info.categoryId, info.categoryName);
+  });
+
+  const noParRow = ({ categoryId, categoryName, before }) => {
+    const pending = pendingByCategory.get(categoryId) || 0;
+    const filled = (savedByCategory[categoryId] || 0) + pending;
+    const autoPar = (savedFreshByCategory[categoryId] || 0) + (pendingFreshByCategory.get(categoryId) || 0);
+    return {
+      categoryId,
+      categoryName,
+      par: null,
+      before,
+      filled,
+      after: before + filled,
+      // เติมจากสต๊อกกลางในรอบนี้ = เพิ่มพิเศษ (ตั้ง Par อัตโนมัติ) | ยังไม่เติม = แค่เจอในตู้ ไม่มี Par
+      status: autoPar > 0 ? 'special' : 'noPar',
+      autoPar,
+      // ชิ้นที่รอยืนยันอยู่ทำให้เกิด/เพิ่ม Par พิเศษ — ใช้ถามยืนยันก่อนจ่าย
+      pendingFresh: pendingFreshByCategory.get(categoryId) || 0,
+      diff: 0,
+    };
+  };
 
   const rows = reconciliation.map((r) => {
+    if (r.parLevelQty == null) {
+      return noParRow({ categoryId: r.fabricCategoryId, categoryName: r.categoryName, before: r.actualQty });
+    }
     const filled = (savedByCategory[r.fabricCategoryId] || 0) + (pendingByCategory.get(r.fabricCategoryId) || 0);
     const after = r.actualQty + filled;
     const par = r.parLevelQty;
@@ -52,32 +107,42 @@ export function buildParFillRows({ reconciliation, savedByCategory, pendingCodes
       filled,
       after,
       status,
+      isSpecialPending: !!r.isSpecialPending,
       diff: Math.abs(par - after),
     };
   });
 
-  // ผ้าที่สแกนเข้ามาแต่ตู้นี้ไม่ได้ตั้ง Par ของชนิดนั้นไว้ — เติมได้ แต่บอกให้รู้
+  // ผ้าที่สแกนเข้ามาแต่ตู้นี้ไม่ได้ตั้ง Par ของชนิดนั้นไว้ (และไม่เจอในตู้ตอนตรวจนับ) — เพิ่มพิเศษ
   const known = new Set(reconciliation.map((r) => r.fabricCategoryId));
-  for (const [categoryId, count] of pendingByCategory) {
+  const extraIds = new Set([...pendingByCategory.keys(), ...Object.keys(savedByCategory).map(Number)]);
+  for (const categoryId of extraIds) {
     if (known.has(categoryId)) continue; // eslint-disable-line no-continue
-    rows.push({
-      categoryId,
-      categoryName: extraNames.get(categoryId) || 'ไม่ระบุประเภท',
-      par: null,
-      before: 0,
-      filled: count + (savedByCategory[categoryId] || 0),
-      after: count + (savedByCategory[categoryId] || 0),
-      status: 'noPar',
-      diff: 0,
-    });
+    rows.push(noParRow({ categoryId, categoryName: extraNames.get(categoryId) || 'ไม่ระบุประเภท', before: 0 }));
   }
 
-  return { rows, checking, notFound, overRows: rows.filter((r) => r.status === 'over') };
+  return {
+    rows,
+    checking,
+    notFound,
+    overRows: rows.filter((r) => r.status === 'over'),
+    specialRows: rows.filter((r) => r.status === 'special' && r.pendingFresh > 0),
+  };
+}
+
+// ผ้าที่ตอนนี้อยู่ตู้อื่น = โอนข้ามตู้ (ไม่ใช่การเติมจากสต๊อกกลาง) — กติกาเดียวกับ server scans.controller.js#wardIssue
+export function isTransferInfo(info, cabinetId) {
+  return (
+    info?.locationType === 'CABINET' &&
+    info.locationId != null &&
+    cabinetId != null &&
+    Number(info.locationId) !== Number(cabinetId)
+  );
 }
 
 function statusLabel(row) {
   if (row.status === 'over') return `เกิน ${row.diff}`;
   if (row.status === 'full') return 'ครบ';
+  if (row.status === 'special') return 'เพิ่มพิเศษ';
   if (row.status === 'noPar') return 'ไม่มี Par';
   return `ขาดอีก ${row.diff}`;
 }
@@ -99,9 +164,12 @@ export function ParFillProgress({ rows, checking, notFound, skippedInCabinet }) 
         return (
           <View key={row.categoryId} style={styles.row}>
             <View style={styles.rowTop}>
-              <Text style={[type.body2, styles.name]} numberOfLines={1}>
-                {row.categoryName}
-              </Text>
+              <View style={styles.nameWrap}>
+                <Text style={[type.body2, styles.name]} numberOfLines={1}>
+                  {row.categoryName}
+                </Text>
+                {row.isSpecialPending ? <SpecialParTag /> : null}
+              </View>
               <Text style={[type.subtitle2, { color: meta.color }]}>
                 {row.par == null ? row.after : `${row.after}/${row.par}`}
               </Text>
@@ -112,6 +180,11 @@ export function ParFillProgress({ rows, checking, notFound, skippedInCabinet }) 
             <View style={styles.track}>
               <View style={[styles.bar, { width: `${ratio * 100}%`, backgroundColor: meta.bar }]} />
             </View>
+            {row.status === 'special' ? (
+              <Text style={[type.caption, { color: meta.color }]}>
+                ตู้นี้ไม่ได้ตั้งจำนวนประเภทนี้ไว้ — ระบบจะตั้ง Par = {row.autoPar} ให้อัตโนมัติ
+              </Text>
+            ) : null}
           </View>
         );
       })}
@@ -162,9 +235,23 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     gap: 8,
   },
-  name: {
+  nameWrap: {
     flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+  },
+  name: {
+    flexShrink: 1,
     color: brand.grey[800],
+  },
+  specialTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 2,
+    paddingHorizontal: 6,
+    paddingVertical: 1,
+    borderRadius: radius.pill,
   },
   badge: {
     paddingHorizontal: 8,

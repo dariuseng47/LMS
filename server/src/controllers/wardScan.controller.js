@@ -2,6 +2,7 @@ import { pool } from '../db/pool.js';
 import { AppError } from '../utils/AppError.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { assertTenantWritable, resolveWritableTenantId } from '../utils/tenant.js';
+import { applySpecialParAdditions, SPECIAL_PAR_SOURCES } from '../utils/specialPar.js';
 import { emitToHospital } from './scans.controller.js';
 
 // "สแกนรับ-ส่งผ้า" บนเว็บ (หน้า รับ-ส่งผ้าประจำวอร์ด) — สแกนผ้าทั้งกองผ่านเครื่องอ่าน RFID แล้วยืนยันทีเดียว
@@ -125,6 +126,32 @@ export const wardIssueBatch = asyncHandler(async (req, res) => {
     isTransfer,
   }));
 
+  // ผ้าเพิ่มพิเศษ — ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ ตั้ง Par ให้อัตโนมัติ = จำนวนที่เติมในชุดนี้
+  // (นับเฉพาะเติมจากสต๊อกกลาง ไม่นับผ้าโอนข้ามตู้) ดู utils/specialPar.js
+  let specialPars = [];
+  const freshByCategory = new Map();
+  toIssue
+    .filter(({ isTransfer, item }) => !isTransfer && item.fabric_category_id != null)
+    .forEach(({ item }) => {
+      const id = Number(item.fabric_category_id);
+      freshByCategory.set(id, (freshByCategory.get(id) || 0) + 1);
+    });
+  if (freshByCategory.size > 0) {
+    try {
+      specialPars = await applySpecialParAdditions({
+        tenantId,
+        cabinetId: targetId,
+        countsByCategory: freshByCategory,
+        roundId: null,
+        userId: req.auth.userId,
+        source: SPECIAL_PAR_SOURCES.WEB_BATCH,
+      });
+    } catch (err) {
+      // จ่ายผ้าบันทึกไปแล้ว — ตั้ง Par พิเศษไม่สำเร็จไม่ทำให้ทั้งชุดล้ม
+      console.error('[ward-issue-batch] special par failed', err);
+    }
+  }
+
   // event เดิมของ ward-issue — ทุกหน้าที่ฟังอยู่แค่รีเฟรชข้อมูล (epcCodes ใช้ให้หน้าสแกนเครื่องอื่นตรวจซ้ำ)
   if (processed.length > 0) {
     emitToHospital(tenantId, 'scan:ward-issue', {
@@ -139,6 +166,7 @@ export const wardIssueBatch = asyncHandler(async (req, res) => {
     cabinetName: cabinet.name,
     processed,
     skipped,
+    specialPars,
   });
 });
 

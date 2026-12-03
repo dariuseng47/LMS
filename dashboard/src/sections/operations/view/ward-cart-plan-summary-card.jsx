@@ -56,8 +56,7 @@ function groupCabinetsByBuilding(cabinets) {
   });
 
   const groups = [...map.values()].sort(
-    (a, b) =>
-      a.buildingSort - b.buildingSort || a.buildingName.localeCompare(b.buildingName, 'th')
+    (a, b) => a.buildingSort - b.buildingSort || a.buildingName.localeCompare(b.buildingName, 'th')
   );
   groups.forEach((g) =>
     g.cabinets.sort(
@@ -283,6 +282,18 @@ function BuildingRows({ group, colSpan, onStartScan }) {
                     key={line.fabricCategoryId}
                     size="small"
                     variant="soft"
+                    // ผ้าเพิ่มพิเศษ (Par ตั้งอัตโนมัติ รอยืนยัน) — สีเดียวกับป้าย "เพิ่มพิเศษ"
+                    color={line.isSpecialPending ? 'secondary' : 'default'}
+                    icon={
+                      line.isSpecialPending ? (
+                        <Iconify icon="solar:star-shine-bold-duotone" width={14} />
+                      ) : undefined
+                    }
+                    title={
+                      line.isSpecialPending
+                        ? 'ผ้าเพิ่มพิเศษ — รอแอดมินยืนยันจำนวนที่ต้องมี'
+                        : undefined
+                    }
                     label={`${line.categoryName} × ${line.suggestedLoadQty}`}
                   />
                 ))}

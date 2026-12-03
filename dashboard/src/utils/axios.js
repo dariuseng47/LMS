@@ -67,6 +67,7 @@ export const endpoints = {
     fillHistory: '/restock-report/fill-history',
     parAnalysis: '/restock-report/par-analysis',
     rewashAnalysis: '/restock-report/rewash-analysis',
+    specialAdditions: '/restock-report/special-additions',
   },
   restockCartPlan: {
     get: '/restock-cart-plan',
@@ -85,6 +86,7 @@ export const endpoints = {
     list: '/cabinets',
     details: (id) => `/cabinets/${id}`,
     parLevels: (id) => `/cabinets/${id}/par-levels`,
+    confirmSpecialPar: (id) => `/cabinets/${id}/par-levels/confirm-special`,
   },
   auditLogs: {
     list: '/audit-logs',
@@ -176,7 +178,8 @@ axiosInstance.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config;
     const isAuthFlowEndpoint =
-      originalRequest?.url === endpoints.auth.signIn || originalRequest?.url === endpoints.auth.refresh;
+      originalRequest?.url === endpoints.auth.signIn ||
+      originalRequest?.url === endpoints.auth.refresh;
 
     // PERM_STALE = สิทธิ์ถูกแก้ (server/src/middleware/authenticate.js) -> หลัง refresh ต้องดึง
     // permission set + รายชื่อโรงพยาบาลใหม่ เพื่อให้เมนู/ปุ่มอัปเดตตามทันที

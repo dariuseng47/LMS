@@ -28,14 +28,15 @@ import { varAlpha, bgGradient } from 'src/theme/styles';
 
 import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
+import { SpecialParChip } from 'src/components/special-par-chip';
 
 import {
-  NODE_META,
-  AGE_BUCKETS,
   fAge,
   fNumber,
   parColor,
+  NODE_META,
   parPercent,
+  AGE_BUCKETS,
   getAncestorPath,
 } from './ward-outstanding-utils';
 
@@ -479,7 +480,7 @@ function ChildTile({ child, maxQty, onSelect }) {
 
 function ChildrenSection({ node, onSelect }) {
   const meta = NODE_META[node.type];
-  const children = node.children;
+  const {children} = node;
   if (!meta.childLabel || children.length === 0) return null;
 
   // แผนก: ลูกคือตู้ / ระดับอื่นอาจมีทั้งหน่วยย่อย + ตู้ที่ผูกตรง
@@ -650,9 +651,20 @@ function CategoryTable({ node, categoriesById }) {
                             />
                           </Box>
                           <Box sx={{ minWidth: 0 }}>
-                            <Typography variant="subtitle2" noWrap>
-                              {r.name}
-                            </Typography>
+                            <Stack direction="row" alignItems="center" spacing={0.75}>
+                              <Typography variant="subtitle2" noWrap>
+                                {r.name}
+                              </Typography>
+                              {r.specialCount > 0 && (
+                                <SpecialParChip
+                                  label={
+                                    node.type === 'CABINET'
+                                      ? 'เพิ่มพิเศษ'
+                                      : `เพิ่มพิเศษ ${r.specialCount} ตู้`
+                                  }
+                                />
+                              )}
+                            </Stack>
                             {r.groupName && (
                               <Typography variant="caption" sx={{ color: 'text.disabled' }}>
                                 {r.groupName}

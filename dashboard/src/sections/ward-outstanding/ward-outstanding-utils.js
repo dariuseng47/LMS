@@ -111,6 +111,7 @@ function mergeCategoryMap(target, source) {
     cur.inUseQty += row.inUseQty;
     cur.parQty = row.parQty == null ? cur.parQty : (cur.parQty ?? 0) + row.parQty;
     cur.qtyAgainstPar += row.qtyAgainstPar;
+    cur.specialCount = (cur.specialCount ?? 0) + (row.specialCount ?? 0);
     Object.keys(cur.age).forEach((k) => {
       cur.age[k] += row.age[k];
     });
@@ -191,6 +192,8 @@ export function buildOutstandingTree({ departments, cabinets, lines, hospitalNam
         inCabinetQty: line.inCabinetQty,
         inUseQty: line.inUseQty,
         parQty: line.parLevelQty,
+        // ผ้าเพิ่มพิเศษ (Par ตั้งอัตโนมัติตอนเติม รอยืนยัน) — นับจำนวนตู้ที่เป็นกรณีพิเศษ
+        specialCount: line.isSpecialPending ? 1 : 0,
         qtyAgainstPar: line.parLevelQty != null ? line.qty : 0,
         age: { ...emptyAge(), ...line.age },
         oldestAt: line.oldestAt,

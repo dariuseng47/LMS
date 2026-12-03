@@ -229,6 +229,18 @@ export function WardScanCard({ hospitalId, reader, active, request, onOpenReader
           ? `จ่ายผ้าเข้า ${cabinetName} สำเร็จ ${formatCount(saved.size)} ชิ้น${skippedText}`
           : `รับผ้าคืนสำเร็จ ${formatCount(saved.size)} ชิ้น${skippedText}`
       );
+      // ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้ — server ตั้ง Par ให้อัตโนมัติ (ผ้าเพิ่มพิเศษ)
+      const newSpecials = (result.specialPars ?? []).filter((sp) => sp.created);
+      if (newSpecials.length > 0) {
+        const nameById = new Map(list.categoryGroups.map((g) => [g.categoryId, g.name]));
+        toast.info(
+          `เพิ่มพิเศษ: ${newSpecials
+            .map(
+              (sp) => `${nameById.get(sp.fabricCategoryId) ?? 'ประเภทผ้า'} (Par ${sp.parLevelQty})`
+            )
+            .join(', ')} — ระบบตั้งจำนวนที่ต้องมีให้อัตโนมัติ รอแอดมินยืนยัน`
+        );
+      }
       setLastResult({
         mode,
         cabinetName,

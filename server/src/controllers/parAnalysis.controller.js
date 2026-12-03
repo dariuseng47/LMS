@@ -80,6 +80,10 @@ export function verdictFor(parQty, suggestedPar) {
 export function buildParAnalysis({ cabinets, parRows, rounds, scanLogs, categoryNameById, from, to }) {
   const currentPar = new Map(); // `${cabinetId}::${categoryId}` -> qty
   for (const row of parRows) currentPar.set(`${row.cabinet_id}::${row.category_id}`, Number(row.par_level_qty));
+  // Par ที่ระบบตั้งให้อัตโนมัติจากการเติมผ้าเพิ่มพิเศษ ยังรอแอดมินยืนยัน — หน้าเว็บติดป้าย "เพิ่มพิเศษ"
+  const specialPending = new Set(
+    parRows.filter((row) => row.is_special_pending).map((row) => `${row.cabinet_id}::${row.category_id}`)
+  );
 
   // roundId -> { audit: Map(cat -> Set(item)), issue: Map(cat -> Set(item)) }
   const logsByRound = new Map();
@@ -200,6 +204,7 @@ export function buildParAnalysis({ cabinets, parRows, rounds, scanLogs, category
         categoryId,
         categoryName: categoryNameById.get(categoryId) ?? 'ไม่ระบุประเภท',
         parQty,
+        isSpecialPending: specialPending.has(`${cabinet.cabinetId}::${categoryId}`),
         rounds: acc.rounds,
         overRounds: acc.overRounds,
         overRate: acc.rounds > 0 ? round1((acc.overRounds / acc.rounds) * 100) : 0,
@@ -293,7 +298,7 @@ export const getParAnalysis = asyncHandler(async (req, res) => {
 
   const [[parRows], [rounds], [categoryRows]] = await Promise.all([
     pool.query(
-      `SELECT cabinet_id, fabric_category_id AS category_id, par_level_qty
+      `SELECT cabinet_id, fabric_category_id AS category_id, par_level_qty, is_special_pending
        FROM cabinet_par_levels WHERE cabinet_id IN (${inCabinets})`,
       cabinetIds
     ),

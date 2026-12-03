@@ -37,6 +37,7 @@ import { StatCard } from 'src/components/stat-card';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
+import { SpecialParChip } from 'src/components/special-par-chip';
 
 import { SectionAvatar } from './restock-section-avatar';
 import { RestockDateFilterCard } from './restock-date-filter-card';
@@ -405,7 +406,10 @@ function ParAnalysisRow({ row, open, canEditPar, onToggle, onEditPar }) {
       </TableCell>
 
       <TableCell>
-        <Typography variant="body2">{row.categoryName}</Typography>
+        <Stack direction="row" alignItems="center" spacing={1}>
+          <Typography variant="body2">{row.categoryName}</Typography>
+          {row.isSpecialPending && <SpecialParChip />}
+        </Stack>
       </TableCell>
 
       <TableCell align="center">

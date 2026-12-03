@@ -56,7 +56,7 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
 
   // 2) par level ราย ตู้/ประเภท
   const [parRows] = await pool.query(
-    `SELECT cpl.cabinet_id, cpl.fabric_category_id, cpl.par_level_qty,
+    `SELECT cpl.cabinet_id, cpl.fabric_category_id, cpl.par_level_qty, cpl.is_special_pending,
             fc.name AS category_name
      FROM cabinet_par_levels cpl
      JOIN fabric_categories fc ON fc.id = cpl.fabric_category_id
@@ -102,6 +102,8 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
           fabricCategoryId: p.fabric_category_id,
           categoryName: p.category_name,
           parLevelQty: p.par_level_qty,
+          // ผ้าเพิ่มพิเศษ (Par ตั้งอัตโนมัติตอนเติม ยังรอแอดมินยืนยัน) — หน้าเว็บติดป้าย
+          isSpecialPending: !!p.is_special_pending,
           estimatedInCabinetQty,
           shortageQty,
           suggestedLoadQty,
