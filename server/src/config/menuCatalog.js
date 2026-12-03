@@ -112,6 +112,15 @@ export const MENU_MODULES = [
     roleDefaults: { ADMIN: VIEW_EDIT, OPERATOR: VIEW_EDIT },
   },
   {
+    // ผ้าที่เติมเข้าตู้แล้วแต่ยังไม่กลับมาที่จุดรับผ้าหลังซัก/สต๊อค — รายงานอ่านอย่างเดียว (migration 042)
+    base: 'web.operations.ward_outstanding',
+    channel: 'web',
+    category: 'operations',
+    label: 'สรุปจำนวนผ้าจ่ายใช้งาน',
+    actions: VIEW,
+    roleDefaults: { ADMIN: VIEW, OPERATOR: VIEW },
+  },
+  {
     base: 'web.operations.restock_report',
     channel: 'web',
     category: 'operations',

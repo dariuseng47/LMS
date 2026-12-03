@@ -71,6 +71,9 @@ export const endpoints = {
   restockCartPlan: {
     get: '/restock-cart-plan',
   },
+  wardOutstanding: {
+    get: '/ward-outstanding',
+  },
   washReceiveReport: {
     get: '/wash-receive-report',
   },

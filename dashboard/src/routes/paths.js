@@ -126,6 +126,7 @@ export const paths = {
       washReceive: `${ROOTS.DASHBOARD}/operations/wash-receive`,
       stockScan: `${ROOTS.DASHBOARD}/operations/stock-scan`,
       inspectScan: `${ROOTS.DASHBOARD}/operations/inspect-scan`,
+      wardOutstanding: `${ROOTS.DASHBOARD}/operations/ward-outstanding`,
       restockReport: `${ROOTS.DASHBOARD}/operations/restock-report`,
     },
     devices: `${ROOTS.DASHBOARD}/devices`,

@@ -108,6 +108,12 @@ function buildItems() {
           perm: 'web.operations.ward.view',
         },
         {
+          title: 'สรุปจำนวนผ้าจ่ายใช้งาน',
+          path: paths.dashboard.operations.wardOutstanding,
+          icon: icon('solar:hospital-bold-duotone'),
+          perm: 'web.operations.ward_outstanding.view',
+        },
+        {
           title: 'ประวัติ & วิเคราะห์การเติมผ้า',
           path: paths.dashboard.operations.restockReport,
           icon: icon('solar:chart-2-bold-duotone'),
