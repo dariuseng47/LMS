@@ -11,6 +11,9 @@ import { asyncHandler } from '../utils/asyncHandler.js';
 //   พอผ้ากลับเข้าโรงซัก/สต๊อค/ส่งซักใหม่ status กับ current_location จะถูกเปลี่ยนออก
 //   (ดู scans.controller.js#wardReceive / washReceiveBatch / statusChange) จึงหลุดจากยอดเอง
 //
+// WARD_CABINET = อยู่ในตู้ / IN_USE_WARD = ตรวจนับตู้แล้วสแกนไม่เจอ (ถูกหยิบไปใช้ แต่ยังไม่ลงมาซัก/สต๊อค)
+//   ดู scans.controller.js#cabinetAudit — ยังผูก current_location กับตู้เดิม จึงรู้ว่าค้างที่แผนกไหน
+//
 // "อยู่ที่แผนกมาตั้งแต่" (since) = เวลาสแกนเติมเข้าตู้ครั้งล่าสุดของชิ้นนั้น (scan_logs WARD_ISSUE)
 //   ถ้าไม่มี log (เช่น เข้าตู้ด้วยการตรวจนับตู้) ใช้ fabric_items.updated_at แทน
 //

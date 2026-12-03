@@ -601,12 +601,18 @@ function CategoryTable({ node, categoriesById }) {
                   <TableCell>ประเภทผ้า</TableCell>
                   <TableCell align="right">คงเหลือ</TableCell>
                   <TableCell align="right">
-                    <Tooltip arrow title="อยู่ในตู้ (WARD_CABINET)">
+                    <Tooltip
+                      arrow
+                      title="อยู่ในตู้ — สแกนเติมเข้าตู้ หรือตรวจนับตู้รอบล่าสุดแล้วเจอ"
+                    >
                       <span>ในตู้</span>
                     </Tooltip>
                   </TableCell>
                   <TableCell align="right">
-                    <Tooltip arrow title="ใช้งานที่วอร์ด (IN_USE_WARD)">
+                    <Tooltip
+                      arrow
+                      title="ใช้งานที่วอร์ด — ตรวจนับตู้ก่อนเติมแล้วสแกนไม่เจอ (ถูกหยิบไปใช้ แต่ยังไม่ลงมาซัก/เข้าสต๊อค)"
+                    >
                       <span>ใช้งาน</span>
                     </Tooltip>
                   </TableCell>
@@ -762,7 +768,7 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
           label="อยู่ในตู้"
           value={fNumber(stats.inCabinetQty)}
           unit="ชิ้น"
-          caption="สแกนเติม/ตรวจนับเข้าตู้แล้ว"
+          caption="สแกนเติม / ตรวจนับแล้วเจอในตู้"
         />
         <MiniStat
           icon="solar:user-hand-up-bold-duotone"
@@ -770,7 +776,7 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
           label="ใช้งานที่วอร์ด"
           value={fNumber(stats.inUseQty)}
           unit="ชิ้น"
-          caption={`${inUsePct}% ของผ้าค้าง`}
+          caption={`ตรวจนับตู้แล้วไม่เจอ · ${inUsePct}% ของผ้าค้าง`}
         />
         <MiniStat
           icon="solar:target-bold-duotone"

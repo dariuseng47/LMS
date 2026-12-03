@@ -180,7 +180,35 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
     found.push(item);
   }
 
-  const categoryIds = [...new Set(found.map((item) => item.fabric_category_id))];
+  // ---- เทียบ "ผ้าที่ระบบบันทึกว่าอยู่ตู้นี้" กับ "ที่สแกนเจอจริง" ----
+  // ไม่เจอในตู้ = ถูกหยิบไปใช้แล้วแต่ยังไม่กลับมารับผ้าหลังซัก/เข้าสต๊อค -> "ใช้งานที่วอร์ด" (IN_USE_WARD)
+  //   ยังผูก current_location กับตู้เดิมไว้ ให้รู้ว่าผ้าค้างอยู่แผนกไหน (หน้า "สรุปจำนวนผ้าจ่ายใช้งาน")
+  //   และให้แผน "จัดผ้าเข้ารถ" (นับเฉพาะ WARD_CABINET) ประเมินผ้าที่เหลือในตู้ได้ตรงขึ้น
+  // เจออีกครั้ง (รอบก่อนเครื่องอ่านแท็กไม่ติด / ผ้าถูกวางคืนตู้) -> กลับเป็น "อยู่ในตู้" (WARD_CABINET)
+  // ไม่บันทึก scan_logs เพิ่ม — รอบตรวจนับ (ward_issue_rounds + CABINET_AUDIT log) อธิบายที่มาได้อยู่แล้ว
+  const foundIds = found.map((item) => item.id);
+  const [missingResult] = await pool.query(
+    `UPDATE fabric_items SET status = 'IN_USE_WARD'
+     WHERE hospital_id = ? AND deleted_at IS NULL
+       AND current_location_type = 'CABINET' AND current_location_id = ?
+       AND status = 'WARD_CABINET'
+       ${foundIds.length > 0 ? 'AND id NOT IN (?)' : ''}`,
+    foundIds.length > 0 ? [tenantId, cabinet.id, foundIds] : [tenantId, cabinet.id]
+  );
+  let backInCabinetCount = 0;
+  if (foundIds.length > 0) {
+    const [backResult] = await pool.query(
+      `UPDATE fabric_items SET status = 'WARD_CABINET'
+       WHERE hospital_id = ? AND deleted_at IS NULL
+         AND current_location_type = 'CABINET' AND current_location_id = ?
+         AND status = 'IN_USE_WARD' AND id IN (?)`,
+      [tenantId, cabinet.id, foundIds]
+    );
+    backInCabinetCount = backResult.affectedRows;
+  }
+  const markedInUseCount = missingResult.affectedRows;
+
+  const categoryIds =[...new Set(found.map((item) => item.fabric_category_id))];
   const categoryNameById = new Map();
   if (categoryIds.length > 0) {
     const [categoryRows] = await pool.query(
@@ -225,6 +253,8 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
     cabinetId: cabinet.id,
     scannedCount: found.length,
     anomalyCount: anomalyPayload.length,
+    markedInUseCount,
+    backInCabinetCount,
   });
 
   return res.status(201).json({
@@ -234,6 +264,9 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
     unknownEpcs,
     anomalies: anomalyPayload,
     reconciliation,
+    // ผ้าของตู้นี้ที่สแกนไม่เจอ -> เปลี่ยนเป็น "ใช้งานที่วอร์ด" / ที่เจออีกครั้ง -> กลับเป็น "อยู่ในตู้"
+    markedInUseCount,
+    backInCabinetCount,
   });
 });
 
