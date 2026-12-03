@@ -22,8 +22,6 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 
 import { useSocketEvent } from 'src/hooks/use-socket-event';
 
-import { fDateTime } from 'src/utils/format-time';
-
 import { useGetRestockCartPlan } from 'src/actions/restockCartPlan';
 
 import { Iconify } from 'src/components/iconify';
@@ -31,6 +29,8 @@ import { StatCard } from 'src/components/stat-card';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
+
+import { WardCartPlanSummaryCard } from './ward-cart-plan-summary-card';
 
 // ----------------------------------------------------------------------
 
@@ -88,80 +88,13 @@ export function WardCartPlanView({ hospitalId, onStartScan }) {
         </Grid>
       </Grid>
 
-      <Card>
-        <CardHeader
-          avatar={
-            <Avatar sx={{ bgcolor: 'primary.lighter', color: 'primary.darker' }}>
-              <Iconify icon="solar:cart-large-4-bold-duotone" width={22} />
-            </Avatar>
-          }
-          title="สรุปรวม — ผ้าที่ต้องจัดเข้ารถ"
-          subheader={
-            generatedAt
-              ? `คำนวณเมื่อ ${fDateTime(generatedAt)} — รวมทุกตู้ในโรงพยาบาล`
-              : 'รวมทุกตู้ในโรงพยาบาล'
-          }
-          action={
-            <Button
-              size="small"
-              color="inherit"
-              startIcon={<Iconify icon="solar:refresh-bold-duotone" />}
-              onClick={() => refreshCartPlan()}
-            >
-              คำนวณใหม่
-            </Button>
-          }
-        />
-        {summary.length === 0 ? (
-          <EmptyContent
-            title="ทุกตู้ผ้ามีผ้าครบ par level แล้ว"
-            description="ยังไม่ต้องจัดผ้าขึ้นรถในรอบนี้"
-            sx={{ py: 8 }}
-          />
-        ) : (
-          <Scrollbar>
-            <TableContainer sx={{ minWidth: 640 }}>
-              <Table>
-                <TableHead>
-                  <TableRow>
-                    <TableCell>ประเภทผ้า</TableCell>
-                    <TableCell align="center">จำนวนตู้ที่ต้องเติม</TableCell>
-                    <TableCell align="right">จัดขึ้นรถ (ชิ้น)</TableCell>
-                  </TableRow>
-                </TableHead>
-                <TableBody>
-                  {summary.map((row) => (
-                    <TableRow key={row.fabricCategoryId} hover>
-                      <TableCell>
-                        <Box sx={{ display: 'flex', alignItems: 'center' }}>
-                          <Avatar
-                            sx={{
-                              width: 30,
-                              height: 30,
-                              mr: 1.5,
-                              bgcolor: 'primary.lighter',
-                              color: 'primary.darker',
-                            }}
-                          >
-                            <Iconify icon="solar:t-shirt-bold-duotone" width={16} />
-                          </Avatar>
-                          <Typography variant="body2">{row.categoryName}</Typography>
-                        </Box>
-                      </TableCell>
-                      <TableCell align="center">{row.cabinetCount}</TableCell>
-                      <TableCell align="right">
-                        <Typography variant="subtitle1" sx={{ color: 'primary.main' }}>
-                          {row.totalSuggestedLoad}
-                        </Typography>
-                      </TableCell>
-                    </TableRow>
-                  ))}
-                </TableBody>
-              </Table>
-            </TableContainer>
-          </Scrollbar>
-        )}
-      </Card>
+      <WardCartPlanSummaryCard
+        generatedAt={generatedAt}
+        summary={summary}
+        cabinetsToRestock={cabinetsToRestock}
+        onRefresh={() => refreshCartPlan()}
+        onStartScan={onStartScan}
+      />
 
       <Card>
         <CardHeader

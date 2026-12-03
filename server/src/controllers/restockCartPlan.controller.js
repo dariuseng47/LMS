@@ -34,11 +34,16 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
     totals: { cabinetCount: 0, cabinetsNeedingRestock: 0, categoryCount: 0, totalSuggestedLoad: 0 },
   };
 
-  // 1) ตู้ผ้าทั้งหมดของโรงพยาบาล + วอร์ดที่สังกัด
+  // 1) ตู้ผ้าทั้งหมดของโรงพยาบาล + วอร์ดที่สังกัด + ชั้น/ตึกต้นสังกัด
+  //    (ลำดับชั้นบังคับ WARD -> FLOOR -> BUILDING — ใช้จัดกลุ่มแท็บ "แยกรายตู้" เป็นตึกๆ ในหน้าเว็บ)
   const [cabinetRows] = await pool.query(
-    `SELECT c.id, c.name, d.id AS ward_id, d.name AS ward_name
+    `SELECT c.id, c.name, d.id AS ward_id, d.name AS ward_name,
+            f.id AS floor_id, f.name AS floor_name, f.sort_order AS floor_sort,
+            b.id AS building_id, b.name AS building_name, b.sort_order AS building_sort
      FROM cabinets c
      LEFT JOIN departments d ON d.id = c.department_id
+     LEFT JOIN departments f ON f.id = d.parent_id AND f.level_type = 'FLOOR'
+     LEFT JOIN departments b ON b.id = f.parent_id AND b.level_type = 'BUILDING'
      WHERE c.hospital_id = ? AND c.deleted_at IS NULL
      ORDER BY d.name, c.name`,
     [tenantId]
@@ -136,6 +141,12 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
       cabinetName: cab.name,
       wardId: cab.ward_id,
       wardName: cab.ward_name ?? 'ไม่ทราบวอร์ด',
+      floorId: cab.floor_id ?? null,
+      floorName: cab.floor_name ?? null,
+      floorSort: cab.floor_sort ?? 0,
+      buildingId: cab.building_id ?? null,
+      buildingName: cab.building_name ?? 'ไม่ทราบตึก',
+      buildingSort: cab.building_sort ?? 0,
       hasParConfig: pars.length > 0,
       lines,
       totalShortage,
