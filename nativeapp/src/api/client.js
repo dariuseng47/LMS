@@ -7,7 +7,14 @@ import { clearTokens, getRefreshToken, setTokens, setSessionExpiresAt } from './
 // build-time inlined env var convention (equivalent to Next's NEXT_PUBLIC_*).
 const baseURL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1';
 
-export const apiClient = axios.create({ baseURL });
+// เดิมไม่มี timeout — เน็ตหลุด/สัญญาณ 4G แย่ระหว่างทาง request จะค้างไม่มีวันจบ แอปหมุนค้าง
+// (หน้า boot / หน้ารอโรงพยาบาล / ปุ่ม login) จนต้องปิดแอปเอง ตอนนี้ตัดทิ้งเมื่อครบเวลาแล้วโชว์ error
+// ค่า default เผื่อ request ใหญ่ (ส่งผลสแกนเป็น batch หลายร้อยแท็ก) — request ใน flow เข้าสู่ระบบ
+// ใช้ AUTH_TIMEOUT_MS ที่สั้นกว่า (auth.api.js, permissions.api.js, hospitals.api.js)
+export const DEFAULT_TIMEOUT_MS = 60_000;
+export const AUTH_TIMEOUT_MS = 15_000;
+
+export const apiClient = axios.create({ baseURL, timeout: DEFAULT_TIMEOUT_MS });
 // Server uses this to gate certain actions behind approval when they originate from the
 // mobile app — e.g. decommission requests need admin sign-off on the dashboard first
 // (server/src/controllers/fabricItems.controller.js). Not a security boundary — just a
@@ -96,7 +103,11 @@ apiClient.interceptors.response.use(
 
       try {
         const refreshToken = await getRefreshToken();
-        const { data } = await apiClient.post(endpoints.auth.refresh, { refreshToken });
+        const { data } = await apiClient.post(
+          endpoints.auth.refresh,
+          { refreshToken },
+          { timeout: AUTH_TIMEOUT_MS }
+        );
 
         await setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
         await setSessionExpiresAt(data.sessionExpiresAt);
@@ -117,6 +128,19 @@ apiClient.interceptors.response.use(
       }
     }
 
-    return Promise.reject((error.response && error.response.data) || 'Something went wrong!');
+    // ไม่มี response เลย = timeout / ต่อ server ไม่ได้ — ส่ง object ที่มี message ภาษาไทยกลับไป
+    // ให้หน้าจอโชว์ได้ตรงๆ (เดิมเป็น string 'Something went wrong!' ที่ไม่มี .message หน้า login
+    // เลยไปโชว์ "PIN ไม่ถูกต้อง" แทน ทำให้เข้าใจผิด)
+    if (!error.response) {
+      const isTimeout = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+      return Promise.reject({
+        error: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
+        message: isTimeout
+          ? 'เซิร์ฟเวอร์ตอบกลับช้าเกินไป กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่'
+          : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่',
+      });
+    }
+
+    return Promise.reject(error.response.data || 'Something went wrong!');
   }
 );

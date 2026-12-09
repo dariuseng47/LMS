@@ -94,7 +94,16 @@ export function AuthProvider({ children }) {
     await setSessionExpiresAt(result.sessionExpiresAt);
     setAuthHeader(result.accessToken);
 
-    const me = await fetchMe();
+    let me;
+    try {
+      me = await fetchMe();
+    } catch (error) {
+      // login ผ่านแล้วแต่ /auth/me ล้ม (เช่น เน็ตหลุด/timeout) — ล้าง token ครึ่งๆ กลางๆ ทิ้ง
+      // ให้ผู้ใช้กด login ใหม่ได้สะอาดๆ แล้วส่ง error ต่อให้หน้า login โชว์ข้อความ
+      await clearTokens();
+      clearAuthHeader();
+      throw error;
+    }
     setUser(me.user);
     setPermVersion(me.permVersion);
     await loadPermissions();
