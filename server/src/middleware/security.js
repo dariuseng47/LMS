@@ -25,8 +25,8 @@ export const corsMiddleware = cors({
 // verify ลายเซ็นจริงก่อนใช้ sub เป็น key — กันคนปลอม token สุ่ม sub เพื่อหนี limit
 // development: ผ่อนให้สูงมาก (dashboard 1 หน้ายิงหลายสิบ request + หลายแท็บ + dev tooling บน IP เดียว)
 const RATE_LIMIT_WINDOW_MS = 15 * 60 * 1000;
-const RATE_LIMIT_PER_USER = env.NODE_ENV === 'production' ? 3000 : 20000;
-const RATE_LIMIT_PER_IP_ANONYMOUS = env.NODE_ENV === 'production' ? 300 : 5000;
+const RATE_LIMIT_PER_USER = env.NODE_ENV === 'production' ? 6000 : 20000;
+const RATE_LIMIT_PER_IP_ANONYMOUS = env.NODE_ENV === 'production' ? 2000 : 5000;
 
 function rateLimitUserId(req) {
   if (req.rateLimitUserId !== undefined) return req.rateLimitUserId;
@@ -58,9 +58,10 @@ export const globalRateLimiter = rateLimit({
 // กันโจมตีแบบ brute-force เฉพาะ /auth/login — นับเฉพาะครั้งที่ล็อกอิน "ไม่สำเร็จ"
 // (skipSuccessfulRequests) ไม่งั้นผู้ใช้ที่พิมพ์รหัสผิดครั้งเดียวแล้วเข้าได้ปกติ
 // จะโดนนับโควตาทิ้งไปโดยเปล่าประโยชน์
+// โควตานับต่อ IP — ทั้งโรงพยาบาลออกเน็ต IP เดียว (NAT) จึงเผื่อให้หลายคนพิมพ์ผิดพร้อมกันได้
 export const authRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 15,
+  max: 50,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
@@ -70,9 +71,11 @@ export const authRateLimiter = rateLimit({
 // /auth/login-pin — keyspace มีแค่ 1 ล้านแบบ (เลขล้วน 6 หลัก) ต่างจาก password ที่ยาวและหลากตัวอักษร
 // กว่ามาก จึงต้อง lock เข้มกว่า authRateLimiter ปกติ: ผิด 6 ครั้งล็อก 5 นาที (นับเฉพาะครั้งที่ไม่สำเร็จ
 // เหมือนกัน) ล็อกตาม IP/อุปกรณ์ ไม่ใช่ตาม PIN เพราะขั้นตอนนี้ยังไม่รู้ว่าใครคือเจ้าของ PIN จนกว่าจะแมตช์เจอ
+// เดิม 6 ครั้ง — แต่ทั้งโรงพยาบาลใช้ IP เดียว (NAT) คนหนึ่งกดผิดไม่กี่ครั้งเครื่องอื่นโดนล็อกตาม
+// จึงขยับเป็น 15 (ยังคุม brute-force ได้: 15 ครั้ง/5 นาที = ~4,300 ครั้ง/วัน ไล่ครบ 1 ล้าน PIN ต้องใช้ ~7 เดือนต่อ IP)
 export const pinLoginRateLimiter = rateLimit({
   windowMs: 5 * 60 * 1000,
-  max: 6,
+  max: 15,
   standardHeaders: true,
   legacyHeaders: false,
   skipSuccessfulRequests: true,
@@ -84,7 +87,7 @@ export const pinLoginRateLimiter = rateLimit({
 // ต้องวางหลัง authenticate (ใช้ req.auth)
 export const pinChangeRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 30,
+  max: 60,
   skip: (req) => req.body?.pin === undefined || req.auth.role === 'SUPERADMIN',
   keyGenerator: (req) => `user:${req.auth.userId}`,
   standardHeaders: true,
@@ -95,9 +98,10 @@ export const pinChangeRateLimiter = rateLimit({
 // /auth/refresh ถูกเรียกอัตโนมัติเบื้องหลังตอน access token หมดอายุ (ทุกแท็บ/ทุกครั้งที่เปิดหน้าใหม่)
 // ไม่ใช่ช่องทาง brute-force เดารหัสผ่าน (ต้องมี refresh token cookie ที่ถูกต้องอยู่แล้ว)
 // จึงให้โควตาสูงกว่า login มาก เพื่อไม่ให้การใช้งานปกติหลายแท็บโดนบล็อก
+// นับต่อ IP — handheld/คอมทุกเครื่องในโรงพยาบาลแชร์ IP เดียว (NAT) และ refresh ทุก ~15 นาที
 export const refreshRateLimiter = rateLimit({
   windowMs: 15 * 60 * 1000,
-  max: 60,
+  max: 600,
   standardHeaders: true,
   legacyHeaders: false,
   message: { error: 'TOO_MANY_REQUESTS', message: 'พยายามเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่ภายหลัง' },
