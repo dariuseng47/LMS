@@ -86,6 +86,7 @@ export default function WardScreen() {
   const lookupInFlight = useRef(new Set());
   // กันกดยืนยันซ้ำ (แตะปุ่มในกล่องยืนยันสองครั้งระหว่าง animation ปิด) → ยิง ward-issue ซ้ำชุดเดิม
   const issueSubmittingRef = useRef(false);
+  const auditSubmittingRef = useRef(false);
   const { height: windowHeight } = useWindowDimensions();
 
   useEffect(() => {
@@ -191,6 +192,8 @@ export default function WardScreen() {
 
   // ตรวจนับจริง — codes อาจเป็น [] ได้ (เคสตู้เปล่า เติมผ้าครั้งแรก) ยืนยันผ่าน modal ก่อนแล้วค่อยเข้ามา
   const submitAudit = async (codes) => {
+    if (auditSubmittingRef.current) return;
+    auditSubmittingRef.current = true;
     setAuditSubmitting(true);
     setAuditError('');
     try {
@@ -201,6 +204,7 @@ export default function WardScreen() {
     } catch (err) {
       setAuditError(err?.message || 'ตรวจนับไม่สำเร็จ');
     } finally {
+      auditSubmittingRef.current = false;
       setAuditSubmitting(false);
     }
   };
@@ -383,6 +387,8 @@ export default function WardScreen() {
     } else if (!cabinetId) {
       // ยังไม่เลือกตู้ปลายทาง — ยังไม่รับผลสแกน
     } else if (!auditResult) {
+      // กำลังส่งผลตรวจนับ — ไม่รับแท็กเพิ่ม (ส่งไปแล้วจะถูกล้างทิ้ง ไม่ได้นับรวม)
+      if (auditSubmittingRef.current) return;
       addAuditEpcIfNew(code);
     } else {
       addIssueEpcIfNew(code);
@@ -1110,6 +1116,8 @@ const styles = StyleSheet.create({
   modalBulkInput: {
     backgroundColor: '#FFFFFF',
     minHeight: 110,
+    // วาง EPC ยาว ๆ แล้วช่องไม่ยืดจนดันปุ่ม "เพิ่ม" ตกขอบจอ — เลื่อนในช่องแทน
+    maxHeight: 200,
     borderRadius: radius.sm,
   },
   modalActions: {

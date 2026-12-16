@@ -133,11 +133,14 @@ export default function ChangeCategoryScreen() {
   };
 
   const handleApply = async () => {
+    if (applying) return;
     setError('');
     setApplying(true);
+    // ส่งชุดที่ตรวจไว้ตอนกด — ผ้าที่สแกนเพิ่มระหว่างกำลังส่งยังอยู่ในรายการ (เดิม setEpcCodes([]) ทำให้หาย)
+    const submitted = epcCodes;
     try {
       const result = await changeFabricCategory({
-        epcCodes,
+        epcCodes: submitted,
         toCategoryId: categoryId,
         reason: reason.trim() || undefined,
         confirm: true,
@@ -148,7 +151,8 @@ export default function ChangeCategoryScreen() {
           ...prev,
         ].slice(0, 5)
       );
-      setEpcCodes([]);
+      const submittedSet = new Set(submitted);
+      setEpcCodes((prev) => prev.filter((c) => !submittedSet.has(c)));
       setPreview(null);
       setReason('');
     } catch (err) {
@@ -488,6 +492,6 @@ const styles = StyleSheet.create({
   smallButton: { minHeight: 44 },
   modalWrap: { paddingHorizontal: 24 },
   modalCard: { backgroundColor: '#FFFFFF', borderRadius: radius.card, padding: 20, gap: 16 },
-  modalInput: { backgroundColor: '#FFFFFF', minHeight: 110, borderRadius: radius.sm },
+  modalInput: { backgroundColor: '#FFFFFF', minHeight: 110, maxHeight: 200, borderRadius: radius.sm },
   modalActions: { flexDirection: 'row', gap: 10 },
 });

@@ -755,6 +755,7 @@ const styles = StyleSheet.create({
   modalBulkInput: {
     backgroundColor: '#FFFFFF',
     minHeight: 110,
+    maxHeight: 200,
     borderRadius: radius.sm,
   },
   modalActions: {

@@ -817,6 +817,6 @@ const styles = StyleSheet.create({
   historyCard: { padding: 12, gap: 2 },
   modalWrap: { paddingHorizontal: 24 },
   modalCard: { backgroundColor: '#FFFFFF', borderRadius: radius.card, padding: 20, gap: 16 },
-  modalInput: { backgroundColor: '#FFFFFF', minHeight: 110, borderRadius: radius.sm },
+  modalInput: { backgroundColor: '#FFFFFF', minHeight: 110, maxHeight: 200, borderRadius: radius.sm },
   modalActions: { flexDirection: 'row', gap: 10 },
 });
