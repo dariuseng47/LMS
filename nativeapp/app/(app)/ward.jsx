@@ -1,7 +1,7 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, StyleSheet, Text, View } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
 import { Menu, Modal, Portal, TextInput } from 'react-native-paper';
 
 import { fetchCabinets } from '../../src/api/cabinets.api';
@@ -84,6 +84,9 @@ export default function WardScreen() {
   // ถามยืนยันก่อนจ่าย: เติมเกิน Par และ/หรือ ผ้าเพิ่มพิเศษ (ประเภทที่ตู้ไม่ได้ตั้ง Par ไว้)
   const [overParConfirmVisible, setOverParConfirmVisible] = useState(false);
   const lookupInFlight = useRef(new Set());
+  // กันกดยืนยันซ้ำ (แตะปุ่มในกล่องยืนยันสองครั้งระหว่าง animation ปิด) → ยิง ward-issue ซ้ำชุดเดิม
+  const issueSubmittingRef = useRef(false);
+  const { height: windowHeight } = useWindowDimensions();
 
   useEffect(() => {
     fetchCabinets()
@@ -310,22 +313,27 @@ export default function WardScreen() {
   // ยิง ward-issue ทีละชิ้น (endpoint รับทีละ epc) — เก็บที่ล้มเหลวไว้ในลิสต์ให้ลองใหม่ได้
   const submitIssue = async () => {
     setOverParConfirmVisible(false);
+    if (issueSubmittingRef.current) return;
+    issueSubmittingRef.current = true;
     const codes = issueEpcCodes;
     setSubmitting(true);
     setFeedback(null);
     const succeeded = [];
+    const succeededCodes = new Set();
     const failed = [];
     for (const code of codes) {
       try {
         // eslint-disable-next-line no-await-in-loop
         const result = await wardIssueScan({ epcCode: code, cabinetId, roundId: auditResult?.roundId });
         succeeded.push(result);
+        succeededCodes.add(code);
         setRecent((prev) => [{ ...result, mode: 'issue', at: Date.now() }, ...prev].slice(0, 10));
       } catch (err) {
         failed.push({ code, message: err?.message || 'จ่ายไม่สำเร็จ' });
       }
     }
     setSubmitting(false);
+    issueSubmittingRef.current = false;
     setIssuedByCategory((prev) => {
       const next = { ...prev };
       succeeded.forEach((result) => {
@@ -344,7 +352,8 @@ export default function WardScreen() {
       });
       return next;
     });
-    setIssueEpcCodes(failed.map((f) => f.code));
+    // เอาออกเฉพาะที่จ่ายสำเร็จ — เก็บตัวที่ล้มเหลว + ผ้าที่สแกนเพิ่มระหว่างกำลังจ่ายไว้ (เดิมทับด้วย failed ทำให้หาย)
+    setIssueEpcCodes((prev) => prev.filter((c) => !succeededCodes.has(c)));
     // ประเภทที่ server ตั้ง Par พิเศษให้ใหม่ในครั้งนี้ (ward-issue คืน specialPar.created)
     const specialCreated = new Set(
       succeeded
@@ -792,63 +801,70 @@ export default function WardScreen() {
               contentContainerStyle={styles.modalWrap}
             >
               <View style={styles.modalCard}>
-                {parFill.specialRows.length > 0 ? (
-                  <>
-                    <View style={styles.overParTitleRow}>
-                      <MaterialCommunityIcons
-                        name="star-four-points-outline"
-                        size={22}
-                        color={PAR_STATUS_META.special.color}
-                      />
-                      <Text style={[type.subtitle1, styles.modalTitle]}>เพิ่มผ้าเป็นกรณีพิเศษ</Text>
-                    </View>
-                    <View style={styles.reconList}>
-                      {parFill.specialRows.map((row) => (
-                        <View key={row.categoryId} style={styles.reconRow}>
-                          <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
-                            {row.categoryName}
-                          </Text>
-                          <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.special.bg }]}>
-                            <Text style={[type.caption, { color: PAR_STATUS_META.special.color }]}>
-                              ตั้ง Par = {row.autoPar}
+                {/* รายการยาวได้ (หลายประเภท) — ให้เลื่อนเฉพาะเนื้อหา ปุ่มยืนยันอยู่ล่างเสมอ ไม่ตกขอบจอ */}
+                <ScrollView
+                  style={{ maxHeight: windowHeight * 0.6 }}
+                  contentContainerStyle={styles.modalScrollContent}
+                  persistentScrollbar
+                >
+                  {parFill.specialRows.length > 0 ? (
+                    <>
+                      <View style={styles.overParTitleRow}>
+                        <MaterialCommunityIcons
+                          name="star-four-points-outline"
+                          size={22}
+                          color={PAR_STATUS_META.special.color}
+                        />
+                        <Text style={[type.subtitle1, styles.modalTitle]}>เพิ่มผ้าเป็นกรณีพิเศษ</Text>
+                      </View>
+                      <View style={styles.reconList}>
+                        {parFill.specialRows.map((row) => (
+                          <View key={row.categoryId} style={styles.reconRow}>
+                            <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
+                              {row.categoryName}
                             </Text>
+                            <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.special.bg }]}>
+                              <Text style={[type.caption, { color: PAR_STATUS_META.special.color }]}>
+                                ตั้ง Par = {row.autoPar}
+                              </Text>
+                            </View>
                           </View>
-                        </View>
-                      ))}
-                    </View>
-                    <Text style={[type.body2, styles.stepHint]}>
-                      ตู้นี้ไม่ได้ตั้งจำนวนผ้าประเภทนี้ไว้ ระบบจะตั้งจำนวนที่ต้องมี (Par) ให้อัตโนมัติตามจำนวนที่เติม
-                      ครั้งนี้ และบันทึกว่าเป็นการเพิ่มกรณีพิเศษ ให้แอดมินตรวจสอบ/ยืนยันบนเว็บ
-                    </Text>
-                  </>
-                ) : null}
-                {parFill.overRows.length > 0 ? (
-                  <>
-                    <View style={styles.overParTitleRow}>
-                      <MaterialCommunityIcons name="arrow-up-circle-outline" size={22} color={PAR_STATUS_META.over.color} />
-                      <Text style={[type.subtitle1, styles.modalTitle]}>เติมเกิน Par</Text>
-                    </View>
-                    <View style={styles.reconList}>
-                      {parFill.overRows.map((row) => (
-                        <View key={row.categoryId} style={styles.reconRow}>
-                          <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
-                            {row.categoryName}
-                          </Text>
-                          <Text style={[type.caption, styles.stepHint]}>
-                            {row.after}/{row.par}
-                          </Text>
-                          <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.over.bg }]}>
-                            <Text style={[type.caption, { color: PAR_STATUS_META.over.color }]}>เกิน {row.diff}</Text>
+                        ))}
+                      </View>
+                      <Text style={[type.body2, styles.stepHint]}>
+                        ตู้นี้ไม่ได้ตั้งจำนวนผ้าประเภทนี้ไว้ ระบบจะตั้งจำนวนที่ต้องมี (Par) ให้อัตโนมัติตามจำนวนที่เติม
+                        ครั้งนี้ และบันทึกว่าเป็นการเพิ่มกรณีพิเศษ ให้แอดมินตรวจสอบ/ยืนยันบนเว็บ
+                      </Text>
+                    </>
+                  ) : null}
+                  {parFill.overRows.length > 0 ? (
+                    <>
+                      <View style={styles.overParTitleRow}>
+                        <MaterialCommunityIcons name="arrow-up-circle-outline" size={22} color={PAR_STATUS_META.over.color} />
+                        <Text style={[type.subtitle1, styles.modalTitle]}>เติมเกิน Par</Text>
+                      </View>
+                      <View style={styles.reconList}>
+                        {parFill.overRows.map((row) => (
+                          <View key={row.categoryId} style={styles.reconRow}>
+                            <Text style={[type.body2, styles.reconCategory]} numberOfLines={1}>
+                              {row.categoryName}
+                            </Text>
+                            <Text style={[type.caption, styles.stepHint]}>
+                              {row.after}/{row.par}
+                            </Text>
+                            <View style={[styles.lowStockBadge, { backgroundColor: PAR_STATUS_META.over.bg }]}>
+                              <Text style={[type.caption, { color: PAR_STATUS_META.over.color }]}>เกิน {row.diff}</Text>
+                            </View>
                           </View>
-                        </View>
-                      ))}
-                    </View>
-                    <Text style={[type.body2, styles.stepHint]}>
-                      ถ้าตั้งใจเติมเผื่อ กดยืนยันได้เลย ระบบจะเก็บยอดที่เกินเป็นสถิติให้แอดมินใช้ปรับ Par
-                      — หรือกลับไปเอาผ้าส่วนที่เกินออกจากรายการก่อน
-                    </Text>
-                  </>
-                ) : null}
+                        ))}
+                      </View>
+                      <Text style={[type.body2, styles.stepHint]}>
+                        ถ้าตั้งใจเติมเผื่อ กดยืนยันได้เลย ระบบจะเก็บยอดที่เกินเป็นสถิติให้แอดมินใช้ปรับ Par
+                        — หรือกลับไปเอาผ้าส่วนที่เกินออกจากรายการก่อน
+                      </Text>
+                    </>
+                  ) : null}
+                </ScrollView>
                 <View style={styles.modalActions}>
                   <AppButton
                     variant="text"
@@ -1079,6 +1095,9 @@ const styles = StyleSheet.create({
     padding: 20,
     gap: 16,
     ...shadow.raised,
+  },
+  modalScrollContent: {
+    gap: 16,
   },
   modalTitle: {
     color: brand.grey[800],
