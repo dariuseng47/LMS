@@ -19,7 +19,11 @@ export async function fetchFabricItemByEpc(epc) {
 
 // เช็คว่า EPC ไหนมีในระบบแล้วบ้าง (ก่อนลงทะเบียน) — คืน { duplicates: [{ epcCode, categoryName, otherHospital }] }
 export async function checkDuplicateEpcs(epcCodes) {
-  const { data } = await apiClient.post(endpoints.fabricItems.checkEpcs, { epcCodes });
+  const { data } = await apiClient.post(
+    endpoints.fabricItems.checkEpcs,
+    { epcCodes },
+    { retryOnNetworkError: true } // อ่านอย่างเดียว ลองซ้ำได้ — ดู api/client.js
+  );
   return data;
 }
 

@@ -14,6 +14,8 @@ const baseURL = process.env.EXPO_PUBLIC_API_URL || 'http://localhost:4000/api/v1
 export const DEFAULT_TIMEOUT_MS = 60_000;
 export const AUTH_TIMEOUT_MS = 15_000;
 
+const NETWORK_RETRY_DELAYS_MS = [1500, 3000];
+
 export const apiClient = axios.create({ baseURL, timeout: DEFAULT_TIMEOUT_MS });
 // Server uses this to gate certain actions behind approval when they originate from the
 // mobile app — e.g. decommission requests need admin sign-off on the dashboard first
@@ -128,14 +130,30 @@ apiClient.interceptors.response.use(
       }
     }
 
+    // ต่อ server ไม่ได้ (ไม่ใช่ timeout) — hosting ปิด/เปิด process Node ใหม่เองเป็นระยะ (โฮสยืนยันว่า
+    // restart อัตโนมัติเมื่อไม่มีการใช้งานช่วงหนึ่ง) ช่วงที่ process ใหม่กำลังขึ้นมีไม่กี่วินาทีที่ต่อไม่ติด
+    // ลองซ้ำให้เองสูงสุด 2 ครั้ง (รอ 1.5 / 3 วิ) แทนที่จะโยน error ให้ผู้ใช้เหนี่ยวไกใหม่
+    // ลองซ้ำเฉพาะ request ที่ไม่เปลี่ยนข้อมูล (GET หรือ POST ที่ติด retryOnNetworkError เช่น lookup แท็ก)
+    // — ห้ามลองซ้ำ request บันทึกข้อมูล (จ่ายผ้า/รับผ้า ฯลฯ) เพราะไม่รู้ว่ารอบแรกถึง server แล้วหรือยัง
+    const isTimeoutError = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+    const isRetrySafe =
+      originalRequest && (originalRequest.method === 'get' || originalRequest.retryOnNetworkError);
+    if (!error.response && !isTimeoutError && isRetrySafe) {
+      const attempt = originalRequest._networkRetry ?? 0;
+      if (attempt < NETWORK_RETRY_DELAYS_MS.length) {
+        originalRequest._networkRetry = attempt + 1;
+        await new Promise((resolve) => setTimeout(resolve, NETWORK_RETRY_DELAYS_MS[attempt]));
+        return apiClient(originalRequest);
+      }
+    }
+
     // ไม่มี response เลย = timeout / ต่อ server ไม่ได้ — ส่ง object ที่มี message ภาษาไทยกลับไป
     // ให้หน้าจอโชว์ได้ตรงๆ (เดิมเป็น string 'Something went wrong!' ที่ไม่มี .message หน้า login
     // เลยไปโชว์ "PIN ไม่ถูกต้อง" แทน ทำให้เข้าใจผิด)
     if (!error.response) {
-      const isTimeout = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
       return Promise.reject({
-        error: isTimeout ? 'TIMEOUT' : 'NETWORK_ERROR',
-        message: isTimeout
+        error: isTimeoutError ? 'TIMEOUT' : 'NETWORK_ERROR',
+        message: isTimeoutError
           ? 'เซิร์ฟเวอร์ตอบกลับช้าเกินไป กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่'
           : 'เชื่อมต่อเซิร์ฟเวอร์ไม่ได้ กรุณาตรวจสอบสัญญาณอินเทอร์เน็ตแล้วลองใหม่',
       });

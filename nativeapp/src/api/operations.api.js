@@ -31,7 +31,11 @@ export async function fetchLocationByEpc(epc) {
 // ค้นผ้าหลายชิ้นในครั้งเดียว (หน้าสแกนค้นหาผ้าแบบ bulk) — คืน { items: [{ epcCode, status,
 // categoryName, locationName, lastEventType, lastScannedAt }], notFound: [epc] }
 export async function lookupFabricByEpcs(epcCodes) {
-  const { data } = await apiClient.post(endpoints.operations.lookup, { epcCodes });
+  const { data } = await apiClient.post(
+    endpoints.operations.lookup,
+    { epcCodes },
+    { retryOnNetworkError: true } // อ่านอย่างเดียว ลองซ้ำได้ — ดู api/client.js
+  );
   return data;
 }
 
