@@ -46,7 +46,10 @@ export function createApp() {
   // ดาวน์โหลดแอป handheld (.apk) — public ดู routes/download.routes.js
   app.use('/download', downloadRoutes);
 
-  app.get('/health', (req, res) => res.json({ status: 'ok' }));
+  // pid/uptime ช่วยเช็คว่า Passenger รันกี่ process — เปิด /health ซ้ำหลายครั้ง ถ้า pid สลับไปมา = หลาย process
+  app.get('/health', (req, res) =>
+    res.json({ status: 'ok', pid: process.pid, uptimeSec: Math.round(process.uptime()) })
+  );
 
   app.use('/api/v1', routes);
 

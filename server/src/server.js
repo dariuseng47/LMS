@@ -18,6 +18,33 @@ process.on('uncaughtException', (error) => {
   process.exit(1);
 });
 
+// ---- log สำหรับไล่ว่าทำไม server "เปิดใหม่" บ่อย (log production 21 ธ.ค. เห็นบรรทัดเริ่มทำงาน
+// 12 ครั้งใน 6 นาทีโดยไม่มี error เลย) — ติด pid ทุกบรรทัดเพื่อแยกว่า
+//   (ก) pid เก่ายังอยู่ + pid ใหม่โผล่เพิ่ม → Passenger เปิดหลาย process พร้อมกัน (ต้องจำกัดเหลือ 1)
+//   (ข) มีบรรทัด "process กำลังปิด" ก่อนเปิดใหม่ → ถูกสั่งปิดปกติ (Passenger/Plesk/คนกด restart)
+//   (ค) ไม่มีบรรทัดปิดเลยแล้วเปิดใหม่ → โดน kill -9 จากข้างนอก (มักเป็นแรมเกินโควตา hosting)
+const startedAt = Date.now();
+const procTag = () => {
+  const mem = process.memoryUsage();
+  const mb = (n) => Math.round(n / 1024 / 1024);
+  const uptime = Math.round((Date.now() - startedAt) / 1000);
+  return `pid=${process.pid} uptime=${uptime}s rss=${mb(mem.rss)}MB heap=${mb(mem.heapUsed)}MB`;
+};
+
+['SIGTERM', 'SIGINT', 'SIGHUP'].forEach((signal) => {
+  process.on(signal, () => {
+    console.log(`[${new Date().toISOString()}] ได้รับ ${signal} — process กำลังปิด (${procTag()})`);
+    process.exit(0);
+  });
+});
+process.on('exit', (code) => {
+  console.log(`[${new Date().toISOString()}] process ปิด code=${code} (${procTag()})`);
+});
+// ดูแนวโน้มแรมทุก 5 นาที — ถ้าโดนฆ่าเพราะแรมเกิน จะเห็น rss ไต่ขึ้นก่อนหายไป
+setInterval(() => {
+  console.log(`[${new Date().toISOString()}] สถานะ (${procTag()})`);
+}, 5 * 60 * 1000).unref();
+
 const app = createApp();
 const httpServer = http.createServer(app);
 
@@ -25,5 +52,7 @@ setIO(initSocket(httpServer));
 startHeartbeatMonitor();
 
 httpServer.listen(env.PORT, () => {
-  console.log(`🧺 LMS server กำลังทำงานที่ http://localhost:${env.PORT} (env: ${env.NODE_ENV})`);
+  console.log(
+    `🧺 LMS server กำลังทำงานที่ http://localhost:${env.PORT} (env: ${env.NODE_ENV}) pid=${process.pid}`
+  );
 });
