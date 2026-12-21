@@ -64,18 +64,24 @@ export function initSocket(httpServer) {
     // จึง join ห้องของทุกโรงพยาบาลให้เลยตอน connect เพื่อให้หน้าภาพรวมข้ามเครือข่ายอัปเดต
     // real-time ได้เหมือนหน้าอื่น ไม่ใช่ cross-tenant leak ใหม่ เพราะสิทธิ์อ่านมีอยู่แล้ว
     // แค่ log ไว้เป็น CROSS_TENANT_READ ครั้งเดียวตอน connect เพื่อ accountability เหมือน REST
+    // handler นี้เป็น async ที่ socket.io ไม่ได้ await/catch ให้ — ถ้า DB สะดุดแล้ว throw หลุดออกไป
+    // จะกลายเป็น unhandledRejection ซึ่ง Node ≥15 ปิด process ทิ้งทั้งตัว (ทุกเครื่องใช้งานไม่ได้ชั่วคราว)
     if (role === 'SUPERADMIN') {
-      const [hospitals] = await pool.query('SELECT id FROM hospitals WHERE deleted_at IS NULL');
-      hospitals.forEach((h) => socket.join(`hospital:${h.id}`));
+      try {
+        const [hospitals] = await pool.query('SELECT id FROM hospitals WHERE deleted_at IS NULL');
+        hospitals.forEach((h) => socket.join(`hospital:${h.id}`));
 
-      await logAudit({
-        hospitalId: null,
-        userId,
-        action: 'CROSS_TENANT_READ',
-        entityType: 'socket_connection',
-        entityId: null,
-        metadata: { hospitalIds: hospitals.map((h) => h.id) },
-      });
+        await logAudit({
+          hospitalId: null,
+          userId,
+          action: 'CROSS_TENANT_READ',
+          entityType: 'socket_connection',
+          entityId: null,
+          metadata: { hospitalIds: hospitals.map((h) => h.id) },
+        });
+      } catch (error) {
+        console.error('[socket] superadmin join error:', error.message);
+      }
     }
   });
 
