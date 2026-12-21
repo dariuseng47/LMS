@@ -20,12 +20,16 @@ let socket = null;
 export function getSocket() {
   if (socket) return socket;
 
-  const accessToken = sessionStorage.getItem(STORAGE_KEY);
-
   socket = io(SOCKET_ORIGIN, {
-    auth: { token: accessToken },
+    // ฟังก์ชันแทน object — reconnect ทุกครั้งอ่าน access token ล่าสุด (หลัง refresh) ไม่ใช่ token
+    // ตอนสร้าง socket ที่อาจหมดอายุไปแล้ว ไม่งั้น reconnect โดน UNAUTHORIZED แล้วเงียบไป
+    auth: (cb) => cb({ token: sessionStorage.getItem(STORAGE_KEY) }),
     autoConnect: true,
-    transports: ['websocket'],
+    // เดิม ['websocket'] อย่างเดียว — บน Plesk (production) websocket upgrade ผ่าน proxy ไม่สำเร็จ
+    // (access log ขึ้นแดงทุกครั้ง) client เลยต่อ real-time ไม่ติดเลยและวน retry ยิงซ้ำทุกไม่กี่วิไม่หยุด
+    // เริ่มด้วย polling (HTTP ธรรมดา ผ่าน proxy ได้แน่) แล้วค่อยลอง upgrade เป็น websocket ถ้าทำได้
+    // แบบเดียวกับ reader-agent ที่ใช้งานได้อยู่ — server ต้องรัน 1 process (ดู server/README.md)
+    transports: ['polling', 'websocket'],
   });
 
   return socket;

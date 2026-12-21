@@ -24,7 +24,11 @@ export function connectSocket() {
     auth: (cb) => {
       getAccessToken().then((token) => cb({ token }));
     },
-    transports: ['websocket'],
+    // เดิม ['websocket'] อย่างเดียว — บน Plesk (production) websocket upgrade ผ่าน proxy ไม่สำเร็จ
+    // (access log ขึ้นแดงทุกครั้ง) client เลยต่อ real-time ไม่ติดเลยและวน retry ยิงซ้ำทุกไม่กี่วิไม่หยุด
+    // เริ่มด้วย polling (HTTP ธรรมดา ผ่าน proxy ได้แน่) แล้วค่อยลอง upgrade เป็น websocket ถ้าทำได้
+    // แบบเดียวกับ reader-agent ที่ใช้งานได้อยู่ — server ต้องรัน 1 process (ดู server/README.md)
+    transports: ['polling', 'websocket'],
   });
   return socket;
 }
