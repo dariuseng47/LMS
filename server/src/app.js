@@ -47,8 +47,10 @@ export function createApp() {
   app.use('/download', downloadRoutes);
 
   // pid/uptime ช่วยเช็คว่า Passenger รันกี่ process — เปิด /health ซ้ำหลายครั้ง ถ้า pid สลับไปมา = หลาย process
+  // yourIp = IP ของผู้เปิดตามที่ server เห็น (ผ่าน trust proxy) — เปิดจากเครื่องในโรงพยาบาลเพื่อดู IP
+  // สาธารณะของโรงพยาบาล (ใช้แจ้งโฮสให้ whitelist / เช็คว่าโดนแบน) บอกแค่ IP ของคนเปิดเอง ไม่รั่วของคนอื่น
   app.get('/health', (req, res) =>
-    res.json({ status: 'ok', pid: process.pid, uptimeSec: Math.round(process.uptime()) })
+    res.json({ status: 'ok', pid: process.pid, uptimeSec: Math.round(process.uptime()), yourIp: req.ip })
   );
 
   app.use('/api/v1', routes);
