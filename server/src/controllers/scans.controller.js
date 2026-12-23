@@ -222,6 +222,15 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
   // เจออีกครั้ง (รอบก่อนเครื่องอ่านแท็กไม่ติด / ผ้าถูกวางคืนตู้) -> กลับเป็น "อยู่ในตู้" (WARD_CABINET)
   // ไม่บันทึก scan_logs เพิ่ม — รอบตรวจนับ (ward_issue_rounds + CABINET_AUDIT log) อธิบายที่มาได้อยู่แล้ว
   const foundIds = found.map((item) => item.id);
+  // ยอดที่ระบบคิดว่าอยู่ในตู้ "ก่อน" ตรวจนับรอบนี้ — เก็บไว้ใน audit_summary ของรอบ (ประวัติการสแกนก่อนเติมผ้า)
+  const [[expectedRow]] = await pool.query(
+    `SELECT SUM(status = 'WARD_CABINET') AS in_cabinet, SUM(status = 'IN_USE_WARD') AS in_use
+     FROM fabric_items
+     WHERE hospital_id = ? AND deleted_at IS NULL
+       AND current_location_type = 'CABINET' AND current_location_id = ?
+       AND status IN ('WARD_CABINET', 'IN_USE_WARD')`,
+    [tenantId, cabinet.id]
+  );
   const [missingResult] = await pool.query(
     `UPDATE fabric_items SET status = 'IN_USE_WARD'
      WHERE hospital_id = ? AND deleted_at IS NULL
@@ -242,6 +251,25 @@ export const cabinetAudit = asyncHandler(async (req, res) => {
     backInCabinetCount = backResult.affectedRows;
   }
   const markedInUseCount = missingResult.affectedRows;
+
+  // สรุปผลตรวจนับของรอบ (migration 044) — ยังไม่ได้รัน migration ก็ไม่ทำให้การตรวจนับล้ม
+  try {
+    await pool.query('UPDATE ward_issue_rounds SET audit_summary = ? WHERE id = ? AND hospital_id = ?', [
+      JSON.stringify({
+        expectedQty: Number(expectedRow?.in_cabinet ?? 0),
+        expectedInUseQty: Number(expectedRow?.in_use ?? 0),
+        scannedQty: found.length,
+        unknownQty: unknownEpcs.length,
+        anomalyQty: anomalies.length,
+        markedInUseQty: markedInUseCount,
+        backInCabinetQty: backInCabinetCount,
+      }),
+      roundId,
+      tenantId,
+    ]);
+  } catch (err) {
+    console.error('[cabinet-audit] audit_summary not saved', err?.code ?? err);
+  }
 
   const categoryIds =[...new Set(found.map((item) => item.fabric_category_id))];
   const categoryNameById = new Map();

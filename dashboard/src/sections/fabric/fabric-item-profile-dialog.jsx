@@ -35,6 +35,8 @@ import { Iconify } from 'src/components/iconify';
 import { Scrollbar } from 'src/components/scrollbar';
 import { EmptyContent } from 'src/components/empty-content';
 
+import { cabinetLabel } from 'src/sections/ward-outstanding/ward-outstanding-utils';
+
 import {
   washUsage,
   STATUS_LABEL,
@@ -182,6 +184,81 @@ function HistoryList({ logs, numbered, emptyText }) {
   );
 }
 
+// ประวัติ "รับผ้ารีเฟอร์" — ผ้าชิ้นนี้เคยหลุดไปโรงพยาบาลอื่นแล้วได้คืน (มาจากที่ไหน / สาเหตุ / แผนกสุดท้ายก่อนหลุด)
+function ReferHistoryList({ records }) {
+  if (records.length === 0) {
+    return (
+      <EmptyContent
+        title="ไม่เคยมีประวัติหลุดไปโรงพยาบาลอื่น"
+        sx={{ py: 5 }}
+        slotProps={{ img: { maxWidth: 96 } }}
+      />
+    );
+  }
+  return (
+    <Scrollbar sx={{ maxHeight: { xs: 'none', sm: 340 } }}>
+      <Stack spacing={1.25} sx={{ pr: 1, py: 0.5 }}>
+        {records.map((r, index) => {
+          const lastPlace = [r.lastBuildingName, r.lastFloorName, r.lastWardName]
+            .filter(Boolean)
+            .join(' › ');
+          return (
+            <Box
+              key={r.id}
+              sx={{
+                p: 1.75,
+                borderRadius: 1.5,
+                border: (t) => `1px solid ${varAlpha(t.vars.palette.warning.mainChannel, 0.32)}`,
+                bgcolor: (t) => varAlpha(t.vars.palette.warning.mainChannel, 0.06),
+              }}
+            >
+              <Stack direction="row" spacing={1.5} alignItems="flex-start">
+                <SoftIcon icon="solar:map-arrow-left-bold-duotone" color="warning" size={36} iconWidth={20} />
+                <Box sx={{ flex: 1, minWidth: 0 }}>
+                  <Stack direction="row" justifyContent="space-between" gap={1}>
+                    <Typography variant="subtitle2">
+                      <Box component="span" sx={{ color: 'warning.main', mr: 0.75 }}>
+                        ครั้งที่ {records.length - index}
+                      </Box>
+                      รับคืนจาก {r.referFrom}
+                    </Typography>
+                    <Typography variant="caption" sx={{ color: 'text.disabled', flexShrink: 0 }}>
+                      {fromNowTh(r.receivedAt)}
+                    </Typography>
+                  </Stack>
+                  <Typography variant="caption" component="div" sx={{ color: 'text.secondary' }}>
+                    {fDateTime(r.receivedAt)} · โดย {r.userName}
+                    {r.source === 'HANDHELD' ? ' (Handheld)' : ''}
+                  </Typography>
+                  <Typography variant="body2" sx={{ mt: 0.75 }}>
+                    <b>สาเหตุ:</b> {r.reason}
+                  </Typography>
+                  {r.note && (
+                    <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+                      หมายเหตุ: {r.note}
+                    </Typography>
+                  )}
+                  <Stack direction="row" flexWrap="wrap" gap={0.75} sx={{ mt: 1 }}>
+                    <Label color="default" startIcon={<Iconify icon="solar:map-point-bold" />}>
+                      แผนกสุดท้ายก่อนหลุด: {lastPlace || 'ไม่ทราบ'}
+                      {r.lastCabinetName ? ` · ${cabinetLabel(r.lastCabinetName)}` : ''}
+                    </Label>
+                    {r.prevStatus && (
+                      <Label color={STATUS_COLOR[r.prevStatus] || 'default'}>
+                        สถานะตอนสแกน: {STATUS_LABEL[r.prevStatus] ?? r.prevStatus}
+                      </Label>
+                    )}
+                  </Stack>
+                </Box>
+              </Stack>
+            </Box>
+          );
+        })}
+      </Stack>
+    </Scrollbar>
+  );
+}
+
 function StatusChangeSection({ epc, hospitalId, currentStatus, onChanged }) {
   const [toStatus, setToStatus] = useState('');
   const [saving, setSaving] = useState(false);
@@ -281,7 +358,7 @@ export function FabricItemProfileDialog({ epc, hospitalId, open, onClose, onChan
   const theme = useTheme();
   const fullScreen = useMediaQuery(theme.breakpoints.down('sm'));
 
-  const { fabricItem, scanHistory, detailLoading, detailError, refreshDetail } =
+  const { fabricItem, scanHistory, referHistory, detailLoading, detailError, refreshDetail } =
     useGetFabricItemDetail(open ? epc : undefined, hospitalId);
   const { location, locationLoading } = useGetLocationByEpc(open ? epc : undefined, hospitalId);
   const { can } = usePermission();
@@ -401,6 +478,16 @@ export function FabricItemProfileDialog({ epc, hospitalId, open, onClose, onChan
           </Label>
         )}
         {fabricItem?.deleted_at && <Label color="error">ลบออกจากระบบแล้ว</Label>}
+        {referHistory.length > 0 && (
+          <Label
+            color="warning"
+            startIcon={<Iconify icon="solar:map-arrow-left-bold-duotone" />}
+            onClick={() => setTab('refer')}
+            sx={{ cursor: 'pointer' }}
+          >
+            เคยหลุดไป รพ. อื่น {referHistory.length} ครั้ง
+          </Label>
+        )}
       </Stack>
     </Box>
   );
@@ -508,13 +595,17 @@ export function FabricItemProfileDialog({ epc, hospitalId, open, onClose, onChan
           icon={<Iconify icon="solar:history-3-bold-duotone" width={20} />}
           label={`ไทม์ไลน์ทั้งหมด (${scanHistory.length})`}
         />
+        <Tab
+          value="refer"
+          iconPosition="start"
+          icon={<Iconify icon="solar:map-arrow-left-bold-duotone" width={20} />}
+          label={`ประวัติรีเฟอร์ (${referHistory.length})`}
+        />
       </Tabs>
 
-      {tab === 'wash' ? (
-        <HistoryList logs={washLogs} numbered emptyText="ยังไม่มีประวัติการซัก" />
-      ) : (
-        <HistoryList logs={scanHistory} emptyText="ยังไม่มีประวัติการสแกน" />
-      )}
+      {tab === 'wash' && <HistoryList logs={washLogs} numbered emptyText="ยังไม่มีประวัติการซัก" />}
+      {tab === 'all' && <HistoryList logs={scanHistory} emptyText="ยังไม่มีประวัติการสแกน" />}
+      {tab === 'refer' && <ReferHistoryList records={referHistory} />}
     </Box>
   );
 

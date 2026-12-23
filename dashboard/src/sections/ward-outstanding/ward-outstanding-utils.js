@@ -182,6 +182,8 @@ export function buildOutstandingTree({ departments, cabinets, lines, hospitalNam
       children: [],
       stats: emptyStats(),
       byCategory: new Map(),
+      // ตรวจนับตู้ (สแกนก่อนเติม) ครั้งล่าสุด — { at, foundQty, filledQty, userName, ... } | null
+      lastAudit: c.lastAudit ?? null,
     };
     const cabinetLines = linesByCabinet.get(c.id) ?? [];
     cabinetLines.forEach((line) => {
@@ -272,3 +274,15 @@ export function fAge(date) {
 }
 
 export const fNumber = (n) => Number(n ?? 0).toLocaleString('th-TH');
+
+// ตู้ทั้งหมดใต้โหนด (รวมตัวเองถ้าเป็นตู้)
+export function descendantCabinets(node) {
+  if (node.type === 'CABINET') return [node];
+  return node.children.flatMap(descendantCabinets);
+}
+
+// ชื่อตู้สำหรับแสดงผล — เติมคำว่า "ตู้" นำหน้าเฉพาะชื่อที่ยังไม่ได้ขึ้นต้นด้วย "ตู้" (กัน "ตู้ ตู้ 1")
+export const cabinetLabel = (name) => {
+  const n = String(name ?? '').trim();
+  return n.startsWith('ตู้') ? n : `ตู้ ${n}`;
+};

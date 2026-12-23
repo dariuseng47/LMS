@@ -102,6 +102,12 @@ function buildItems() {
           perm: 'web.operations.inspect_scan.view',
         },
         {
+          title: 'รับผ้ารีเฟอร์',
+          path: paths.dashboard.operations.referReceive,
+          icon: icon('solar:map-arrow-left-bold-duotone'),
+          perm: 'web.operations.refer_receive.view',
+        },
+        {
           title: 'รับ-ส่งผ้าประจำวอร์ด',
           path: paths.dashboard.operations.ward,
           icon: icon('solar:delivery-bold-duotone'),

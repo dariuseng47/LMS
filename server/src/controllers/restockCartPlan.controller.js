@@ -1,6 +1,7 @@
 import { pool } from '../db/pool.js';
 import { resolveTenantId } from '../utils/tenant.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { fetchLastAudits } from './wardOutstanding.controller.js';
 
 // ============================================================================
 // "จัดผ้าเข้ารถ" — แผนเติมผ้าประจำวอร์ด (ก่อนออกรอบ) สำหรับพนักงานเติมผ้า
@@ -33,6 +34,7 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
     cabinets: [],
     summary: [],
     totals: { cabinetCount: 0, cabinetsNeedingRestock: 0, categoryCount: 0, totalSuggestedLoad: 0 },
+    basis: null,
   };
 
   // 1) ตู้ผ้าทั้งหมดของโรงพยาบาล + วอร์ดที่สังกัด + ชั้น/ตึกต้นสังกัด
@@ -76,6 +78,36 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
      GROUP BY fi.current_location_id, fi.fabric_category_id`,
     [tenantId, ...cabinetIds]
   );
+
+  // 4) ที่มาของตัวเลข — ตรวจนับตู้ (สแกนก่อนเติม) / เติมเข้าตู้ ครั้งล่าสุดรายตู้ + เหตุการณ์ล่าสุดทั้งโรงพยาบาล
+  //    ให้หน้าเว็บบอกชัดๆ ว่าแผนนี้คิดจากข้อมูลถึงเมื่อไร
+  const lastAudits = await fetchLastAudits(tenantId);
+  const [fillRows] = await pool.query(
+    `SELECT JSON_UNQUOTE(JSON_EXTRACT(metadata, '$.cabinetId')) AS cabinet_id, MAX(scanned_at) AS last_at
+     FROM scan_logs
+     WHERE hospital_id = ? AND event_type = 'WARD_ISSUE' AND scanned_at >= NOW() - INTERVAL 90 DAY
+     GROUP BY cabinet_id`,
+    [tenantId]
+  );
+  const lastFillByCabinet = new Map(fillRows.map((r) => [Number(r.cabinet_id), r.last_at]));
+  const [[eventRow]] = await pool.query(
+    `SELECT MAX(CASE WHEN event_type IN ('WARD_RECEIVE', 'WASH_RECEIVE') THEN scanned_at END) AS last_return_at,
+            MAX(CASE WHEN event_type = 'WARD_ISSUE' THEN scanned_at END) AS last_fill_at
+     FROM scan_logs
+     WHERE hospital_id = ? AND scanned_at >= NOW() - INTERVAL 90 DAY
+       AND event_type IN ('WARD_RECEIVE', 'WASH_RECEIVE', 'WARD_ISSUE')`,
+    [tenantId]
+  );
+  let lastAuditAt = null;
+  lastAudits.forEach((a) => {
+    if (a.at && (!lastAuditAt || a.at > lastAuditAt)) lastAuditAt = a.at;
+  });
+  const basis = {
+    lastAuditAt,
+    lastFillAt: eventRow?.last_fill_at ?? null,
+    lastReturnAt: eventRow?.last_return_at ?? null,
+    auditedCabinetCount: lastAudits.size,
+  };
 
   const onHandMap = new Map(); // `${cabinetId}::${categoryId}` -> qty
   for (const row of onHandRows) {
@@ -151,6 +183,9 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
       buildingName: cab.building_name ?? 'ไม่ทราบตึก',
       buildingSort: cab.building_sort ?? 0,
       hasParConfig: pars.length > 0,
+      // ตรวจนับตู้ก่อนเติมครั้งล่าสุด (เจอในตู้กี่ชิ้น) + สแกนเติมเข้าตู้ครั้งล่าสุด
+      lastAudit: lastAudits.get(cab.id) ?? null,
+      lastFillAt: lastFillByCabinet.get(cab.id) ?? null,
       lines,
       totalShortage,
       totalSuggestedLoad,
@@ -171,5 +206,5 @@ export const getRestockCartPlan = asyncHandler(async (req, res) => {
     totalSuggestedLoad: summary.reduce((sum, c) => sum + c.totalSuggestedLoad, 0),
   };
 
-  return res.json({ generatedAt: new Date(), cabinets, summary, totals });
+  return res.json({ generatedAt: new Date(), basis, cabinets, summary, totals });
 });

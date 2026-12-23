@@ -3,7 +3,9 @@
 import { useRef, useMemo, useState, useCallback } from 'react';
 
 import Box from '@mui/material/Box';
+import Tab from '@mui/material/Tab';
 import Card from '@mui/material/Card';
+import Tabs from '@mui/material/Tabs';
 import Stack from '@mui/material/Stack';
 import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
@@ -14,6 +16,7 @@ import { useEffectiveHospital } from 'src/hooks/use-effective-hospital';
 
 import { fDateTime } from 'src/utils/format-time';
 
+import { varAlpha } from 'src/theme/styles';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetWardOutstanding } from 'src/actions/wardOutstanding';
 
@@ -23,7 +26,9 @@ import { LoadingScreen } from 'src/components/loading-screen';
 import { CustomBreadcrumbs } from 'src/components/custom-breadcrumbs';
 import { HospitalContextChip } from 'src/components/hospital-context-chip';
 
+import { AuditRoundsView } from '../audit-rounds-view';
 import { OutstandingTreeNav } from '../outstanding-tree-nav';
+import { OutstandingItemsDialog } from '../outstanding-items-dialog';
 import { OutstandingDetailPanel } from '../outstanding-detail-panel';
 import { fNumber, getAncestorPath, buildOutstandingTree } from '../ward-outstanding-utils';
 
@@ -75,6 +80,13 @@ export function WardOutstandingView() {
   useSocketEvent('scan:wash-receive', refreshOutstanding);
   useSocketEvent('scan:stock-scan', refreshOutstanding);
   useSocketEvent('scan:status-change', refreshOutstanding);
+  // Par ถูกแก้ (กล่องจำนวนผ้าที่ต้องมี / ยืนยันผ้าเพิ่มพิเศษ / อัปโหลดไฟล์ Par / ย้อนเวอร์ชัน) -> ยอด Par ตามทันที
+  useSocketEvent('par:updated', refreshOutstanding);
+
+  const [tab, setTab] = useState('summary');
+  const [auditRequest, setAuditRequest] = useState(null);
+  // dialog ผ้ารายชิ้น — เก็บ node + ตัวกรองเริ่มต้นไว้ใน state (object คงที่ ไม่รีเซ็ตตัวกรองทุก render)
+  const [itemsDialog, setItemsDialog] = useState({ open: false, node: null, filter: null });
 
   const { root, nodeMap } = useMemo(
     () => buildOutstandingTree({ departments, cabinets, lines }),
@@ -234,6 +246,15 @@ export function WardOutstandingView() {
             categoriesById={categoriesById}
             hospitalTotal={root.stats.qty}
             onSelect={handleSelect}
+            onOpenItems={(filter) => setItemsDialog({ open: true, node: selectedNode, filter })}
+            onOpenAuditHistory={
+              selectedNode.type === 'CABINET'
+                ? () => {
+                    setAuditRequest({ cabinetId: selectedNode.id, at: Date.now() });
+                    setTab('audit');
+                  }
+                : undefined
+            }
           />
         </Box>
       </Box>
@@ -283,7 +304,33 @@ export function WardOutstandingView() {
         sx={{ mb: { xs: 2, md: 3 } }}
       />
 
-      {hospitalId && !outstandingLoading && (
+      {hospitalId && (
+        <Tabs
+          value={tab}
+          onChange={(_, v) => setTab(v)}
+          sx={{
+            mb: 3,
+            boxShadow: (t) => `inset 0 -2px 0 0 ${varAlpha(t.vars.palette.grey['500Channel'], 0.08)}`,
+          }}
+        >
+          <Tab
+            value="summary"
+            iconPosition="start"
+            icon={<Iconify icon="solar:hospital-bold-duotone" width={22} />}
+            label="สรุปผ้าคงค้างในตู้ + แผนก"
+          />
+          <Tab
+            value="audit"
+            iconPosition="start"
+            icon={<Iconify icon="solar:clipboard-check-bold-duotone" width={22} />}
+            label="ประวัติการสแกนก่อนเติมผ้า"
+          />
+        </Tabs>
+      )}
+
+      {tab === 'audit' && hospitalId && <AuditRoundsView hospitalId={hospitalId} request={auditRequest} />}
+
+      {tab === 'summary' && hospitalId && !outstandingLoading && (
         <Alert
           severity="info"
           variant="outlined"
@@ -293,7 +340,8 @@ export function WardOutstandingView() {
           นับผ้าที่ <b>ถูกเติมเข้าตู้แล้ว แต่ยังไม่ถูกคืนกลับ</b> มาที่จุดรับผ้าหลังซัก
           หรือสแกนเข้าสต๊อค แยกเป็น <b>อยู่ในตู้</b> กับ <b>ใช้งานที่วอร์ด</b>{' '}
           (ตรวจนับตู้ก่อนเติมแล้วสแกนไม่เจอ = ถูกหยิบไปใช้) — กด <b>ลูกศร</b> เพื่อขยายตึก › ชั้น ›
-          แผนก › ตู้ และกด <b>ชื่อ</b> เพื่อดูสรุปทางขวา
+          แผนก › ตู้ และกด <b>ชื่อ</b> เพื่อดูสรุปทางขวา · กดตัวเลข / การ์ด / แถวประเภทผ้า
+          เพื่อดู <b>แท็กรายชิ้น</b> และประวัติผ้าแต่ละผืน
           {unlocatedQty > 0 && (
             <>
               {' '}
@@ -304,7 +352,18 @@ export function WardOutstandingView() {
         </Alert>
       )}
 
-      {renderBody()}
+      {tab === 'summary' && renderBody()}
+
+      <OutstandingItemsDialog
+        open={itemsDialog.open}
+        onClose={() => setItemsDialog((prev) => ({ ...prev, open: false }))}
+        hospitalId={hospitalId}
+        node={itemsDialog.node}
+        nodeMap={nodeMap}
+        categoriesById={categoriesById}
+        initialFilter={itemsDialog.filter}
+        onChanged={refreshOutstanding}
+      />
     </DashboardContent>
   );
 }

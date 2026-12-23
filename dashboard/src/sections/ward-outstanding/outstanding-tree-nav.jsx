@@ -18,7 +18,7 @@ import { varAlpha, bgGradient } from 'src/theme/styles';
 
 import { Iconify } from 'src/components/iconify';
 
-import { NODE_META, fNumber } from './ward-outstanding-utils';
+import { fNumber, NODE_META } from './ward-outstanding-utils';
 
 // ----------------------------------------------------------------------
 
@@ -396,6 +396,9 @@ export function OutstandingTreeNav({
   onHideEmptyChange,
   onExpandAll,
   onCollapseAll,
+  // ใช้ซ้ำกับผังอื่น (เช่น ผังประวัติการเติมผ้า) — เปลี่ยนคำได้
+  title = 'เลือกตึก / ชั้น / แผนก',
+  hideEmptyLabel = 'ซ่อนจุดที่ไม่มีผ้าค้าง',
   sx,
 }) {
   const theme = useTheme();
@@ -419,7 +422,7 @@ export function OutstandingTreeNav({
             sx={{ color: 'primary.main' }}
           />
           <Typography variant="subtitle1" sx={{ flexGrow: 1 }}>
-            เลือกตึก / ชั้น / แผนก
+            {title}
           </Typography>
           <Tooltip title="ขยายทั้งหมด">
             <IconButton size="small" onClick={onExpandAll}>
@@ -465,7 +468,7 @@ export function OutstandingTreeNav({
           }
           label={
             <Typography variant="body2" sx={{ color: 'text.secondary' }}>
-              ซ่อนจุดที่ไม่มีผ้าค้าง
+              {hideEmptyLabel}
             </Typography>
           }
           sx={{ ml: 0 }}

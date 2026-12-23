@@ -5,7 +5,9 @@ import { fetcher, endpoints } from 'src/utils/axios';
 
 // ----------------------------------------------------------------------
 
+// revalidateOnMount: กลับเข้าแท็บ/หน้านี้แล้วคำนวณใหม่เสมอ (Par / ผ้าในตู้ อาจถูกแก้จากหน้าอื่นไปแล้ว)
 const swrOptions = {
+  revalidateOnMount: true,
   revalidateIfStale: false,
   revalidateOnFocus: false,
   revalidateOnReconnect: false,
@@ -21,6 +23,7 @@ export function useGetRestockCartPlan(hospitalId) {
   return useMemo(
     () => ({
       generatedAt: data?.generatedAt,
+      basis: data?.basis ?? null,
       cabinets: data?.cabinets ?? [],
       summary: data?.summary ?? [],
       totals: data?.totals ?? {

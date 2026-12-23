@@ -8,6 +8,7 @@ import Chip from '@mui/material/Chip';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
 import Switch from '@mui/material/Switch';
+import Button from '@mui/material/Button';
 import Tooltip from '@mui/material/Tooltip';
 import TableRow from '@mui/material/TableRow';
 import TextField from '@mui/material/TextField';
@@ -24,6 +25,8 @@ import InputAdornment from '@mui/material/InputAdornment';
 import LinearProgress from '@mui/material/LinearProgress';
 import FormControlLabel from '@mui/material/FormControlLabel';
 
+import { fDateTime } from 'src/utils/format-time';
+
 import { varAlpha, bgGradient } from 'src/theme/styles';
 
 import { Iconify } from 'src/components/iconify';
@@ -37,7 +40,9 @@ import {
   NODE_META,
   parPercent,
   AGE_BUCKETS,
+  cabinetLabel,
   getAncestorPath,
+  descendantCabinets,
 } from './ward-outstanding-utils';
 
 // ----------------------------------------------------------------------
@@ -71,7 +76,7 @@ function SectionTitle({ icon, color, title, subheader, action }) {
 
 // ---------- หัวสรุป (hero) ----------
 
-function DetailHero({ node, path, hospitalTotal, onSelect }) {
+function DetailHero({ node, path, hospitalTotal, onSelect, onOpenItems }) {
   const theme = useTheme();
   const meta = NODE_META[node.type];
   const pal = theme.vars.palette[meta.color];
@@ -190,6 +195,23 @@ function DetailHero({ node, path, hospitalTotal, onSelect }) {
             />
           )}
         </Stack>
+        {node.stats.qty > 0 && (
+          <Box sx={{ pt: 1.5 }}>
+            <Button
+              variant="contained"
+              color="inherit"
+              onClick={() => onOpenItems({})}
+              startIcon={<Iconify icon="solar:tag-horizontal-bold-duotone" />}
+              sx={{
+                color: `${meta.color}.darker`,
+                bgcolor: 'common.white',
+                '&:hover': { bgcolor: varAlpha(theme.vars.palette.common.whiteChannel, 0.88) },
+              }}
+            >
+              ดูผ้ารายชิ้น (แท็ก) ทั้งหมด
+            </Button>
+          </Box>
+        )}
       </Stack>
     </Card>
   );
@@ -197,13 +219,47 @@ function DetailHero({ node, path, hospitalTotal, onSelect }) {
 
 // ---------- ตัวเลขย่อย ----------
 
-function MiniStat({ icon, color, label, value, unit, caption, progress }) {
+function MiniStat({ icon, color, label, value, unit, caption, progress, onClick }) {
   const theme = useTheme();
   const isDefault = color === 'default';
   const main = isDefault ? theme.vars.palette.grey[500] : theme.vars.palette[color].main;
 
   return (
-    <Card sx={{ p: 2, height: 1, position: 'relative', overflow: 'hidden' }}>
+    <Card
+      component={onClick ? ButtonBase : 'div'}
+      onClick={onClick}
+      sx={{
+        p: 2,
+        height: 1,
+        width: 1,
+        display: 'block',
+        textAlign: 'left',
+        position: 'relative',
+        overflow: 'hidden',
+        ...(onClick && {
+          transition: theme.transitions.create(['box-shadow', 'transform']),
+          '&:hover': { boxShadow: theme.customShadows?.z8, transform: 'translateY(-2px)' },
+          '&:hover .ministat-more': { opacity: 1 },
+        }),
+      }}
+    >
+      {onClick && (
+        <Typography
+          className="ministat-more"
+          variant="caption"
+          sx={{
+            position: 'absolute',
+            right: 12,
+            bottom: 10,
+            color: isDefault ? 'text.secondary' : `${color}.main`,
+            fontWeight: 700,
+            opacity: 0.7,
+            transition: theme.transitions.create('opacity'),
+          }}
+        >
+          ดูแท็ก ›
+        </Typography>
+      )}
       <Iconify
         icon={icon}
         width={72}
@@ -255,7 +311,7 @@ function MiniStat({ icon, color, label, value, unit, caption, progress }) {
 
 // ---------- ระยะเวลาที่ผ้าค้างอยู่ที่แผนก ----------
 
-function AgeDistribution({ stats }) {
+function AgeDistribution({ stats, onOpenItems }) {
   const theme = useTheme();
   const total = stats.qty;
 
@@ -325,10 +381,18 @@ function AgeDistribution({ stats }) {
               <Stack
                 key={b.key}
                 spacing={0.25}
+                component={v > 0 ? ButtonBase : 'div'}
+                onClick={v > 0 ? () => onOpenItems({ age: b.key }) : undefined}
                 sx={{
                   p: 1.5,
+                  width: 1,
+                  alignItems: 'stretch',
+                  textAlign: 'left',
                   borderRadius: 1.5,
                   border: `1px solid ${theme.vars.palette.divider}`,
+                  ...(v > 0 && {
+                    '&:hover': { borderColor: `${b.color}.main`, bgcolor: 'action.hover' },
+                  }),
                   ...(b.key === 'over7' &&
                     v > 0 && {
                       borderColor: varAlpha(theme.vars.palette.error.mainChannel, 0.32),
@@ -350,6 +414,11 @@ function AgeDistribution({ stats }) {
                     ({pct}%)
                   </Typography>
                 </Typography>
+                {v > 0 && (
+                  <Typography variant="caption" sx={{ color: `${b.color}.main`, fontWeight: 600 }}>
+                    กดดูประเภท / แท็ก ›
+                  </Typography>
+                )}
               </Stack>
             );
           })}
@@ -474,6 +543,19 @@ function ChildTile({ child, maxQty, onSelect }) {
         color={meta.color}
         sx={{ height: 6, borderRadius: 1, bgcolor: 'action.hover' }}
       />
+
+      {child.type === 'CABINET' && (
+        <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+          <Iconify
+            icon="solar:clipboard-check-bold-duotone"
+            width={14}
+            sx={{ mr: 0.5, verticalAlign: '-2px', color: 'secondary.main' }}
+          />
+          {child.lastAudit
+            ? `สแกนก่อนเติมล่าสุด ${fAge(child.lastAudit.at)}ที่แล้ว · เหลือ ${fNumber(child.lastAudit.foundQty)} · เติม ${fNumber(child.lastAudit.filledQty)}`
+            : 'ยังไม่เคยสแกนก่อนเติม'}
+        </Typography>
+      )}
     </ButtonBase>
   );
 }
@@ -513,9 +595,221 @@ function ChildrenSection({ node, onSelect }) {
   );
 }
 
+// ตัวเลขในตารางที่กดดูแท็กได้ (0 = ไม่ให้กด)
+function QtyLink({ qty, title, onClick }) {
+  if (!qty) return fNumber(qty);
+  return (
+    <Tooltip title={title} arrow>
+      <ButtonBase
+        onClick={(e) => {
+          e.stopPropagation();
+          onClick();
+        }}
+        sx={{
+          px: 0.75,
+          borderRadius: 0.75,
+          typography: 'body2',
+          fontWeight: 600,
+          color: 'inherit',
+          textDecoration: 'underline dotted',
+          '&:hover': { bgcolor: 'action.hover', color: 'primary.main' },
+        }}
+      >
+        {fNumber(qty)}
+      </ButtonBase>
+    </Tooltip>
+  );
+}
+
+// ---------- สแกนก่อนเติมครั้งล่าสุด (ตู้) ----------
+
+function CabinetAuditCard({ node, onOpenAuditHistory }) {
+  const theme = useTheme();
+  const audit = node.lastAudit;
+  const stale = audit && Date.now() - new Date(String(audit.at).replace(' ', 'T')).getTime() > 3 * 86400000;
+
+  return (
+    <Card>
+      <SectionTitle
+        icon="solar:clipboard-check-bold-duotone"
+        color="secondary"
+        title="สแกนตรวจนับตู้ก่อนเติม ครั้งล่าสุด"
+        subheader={
+          audit
+            ? `${fDateTime(audit.at)} (${fAge(audit.at)}ที่แล้ว)${audit.userName ? ` · โดย ${audit.userName}` : ''}`
+            : 'ตู้นี้ยังไม่เคยสแกนตรวจนับก่อนเติม (handheld: รับ-ส่งวอร์ด › ตรวจนับตู้)'
+        }
+        action={
+          onOpenAuditHistory ? (
+            <Button
+              size="small"
+              color="inherit"
+              onClick={onOpenAuditHistory}
+              endIcon={<Iconify icon="eva:arrow-ios-forward-fill" />}
+              sx={{ mr: 1 }}
+            >
+              ดูทุกรอบ
+            </Button>
+          ) : null
+        }
+      />
+      {audit && (
+        <Box
+          sx={{
+            p: 3,
+            pt: 2,
+            gap: 1.5,
+            display: 'grid',
+            gridTemplateColumns: { xs: 'repeat(2, 1fr)', sm: 'repeat(4, 1fr)' },
+          }}
+        >
+          {[
+            { label: 'สแกนเจอในตู้ (คงเหลือก่อนเติม)', value: audit.foundQty, color: 'info' },
+            { label: 'เติมเข้าตู้ในรอบนั้น', value: audit.filledQty, color: 'success' },
+            {
+              label: 'หลังเติม',
+              value: audit.foundQty + audit.filledQty + (audit.transferQty ?? 0),
+              color: 'primary',
+            },
+            {
+              label: 'ไม่เจอในตู้ → ใช้งานที่วอร์ด',
+              value: audit.markedInUseQty,
+              color: 'secondary',
+            },
+          ].map((tile) => (
+            <Stack
+              key={tile.label}
+              spacing={0.25}
+              sx={{
+                p: 1.5,
+                borderRadius: 1.5,
+                border: `1px solid ${theme.vars.palette.divider}`,
+              }}
+            >
+              <Typography variant="caption" sx={{ color: 'text.secondary' }}>
+                {tile.label}
+              </Typography>
+              <Typography variant="h5" sx={{ color: `${tile.color}.main` }}>
+                {tile.value == null ? '—' : fNumber(tile.value)}
+              </Typography>
+            </Stack>
+          ))}
+        </Box>
+      )}
+      {stale && (
+        <Typography variant="caption" sx={{ display: 'block', px: 3, pb: 2, color: 'warning.main' }}>
+          ตรวจนับครั้งล่าสุดนานกว่า 3 วันแล้ว — ยอด &quot;อยู่ในตู้&quot; อาจคลาดเคลื่อนจากของจริง
+        </Typography>
+      )}
+    </Card>
+  );
+}
+
+// ---------- ตู้ที่ต้องติดตาม (ผ้าค้างนาน / ไม่ได้ตรวจนับนาน) ----------
+
+function WatchListCard({ node, nodeMap, onSelect }) {
+  const theme = useTheme();
+  const cabinets = descendantCabinets(node);
+  if (cabinets.length < 2) return null;
+
+  const auditAge = (c) =>
+    c.lastAudit ? Date.now() - new Date(String(c.lastAudit.at).replace(' ', 'T')).getTime() : Infinity;
+
+  const longOutstanding = cabinets
+    .filter((c) => c.stats.age.over7 > 0)
+    .sort((a, b) => b.stats.age.over7 - a.stats.age.over7)
+    .slice(0, 5);
+  const notAudited = cabinets
+    .filter((c) => auditAge(c) > 3 * 86400000)
+    .sort((a, b) => auditAge(b) - auditAge(a))
+    .slice(0, 5);
+
+  if (longOutstanding.length === 0 && notAudited.length === 0) return null;
+
+  const renderRow = (c, right, color) => (
+    <ButtonBase
+      key={c.key}
+      onClick={() => onSelect(c.key)}
+      sx={{
+        px: 1.5,
+        py: 1,
+        width: 1,
+        gap: 1,
+        display: 'flex',
+        borderRadius: 1,
+        textAlign: 'left',
+        justifyContent: 'space-between',
+        '&:hover': { bgcolor: 'action.hover' },
+      }}
+    >
+      <Box sx={{ minWidth: 0 }}>
+        <Typography variant="subtitle2" noWrap>
+          {cabinetLabel(c.name)}
+        </Typography>
+        <Typography variant="caption" sx={{ color: 'text.disabled' }} noWrap component="div">
+          {getAncestorPath(nodeMap, c.key)
+            .filter((n) => n.type !== 'HOSPITAL' && n.type !== 'CABINET')
+            .map((n) => n.name)
+            .join(' › ') || '—'}
+        </Typography>
+      </Box>
+      <Typography variant="subtitle2" sx={{ color: `${color}.main`, flexShrink: 0 }}>
+        {right}
+      </Typography>
+    </ButtonBase>
+  );
+
+  return (
+    <Card>
+      <SectionTitle
+        icon="solar:eye-scan-bold-duotone"
+        color="error"
+        title="ตู้ที่ต้องติดตาม"
+        subheader="กดชื่อตู้เพื่อดูรายละเอียด"
+      />
+      <Box
+        sx={{
+          p: 2,
+          pt: 1,
+          gap: 2,
+          display: 'grid',
+          gridTemplateColumns: { xs: '1fr', md: 'repeat(2, 1fr)' },
+        }}
+      >
+        <Box sx={{ border: `1px dashed ${theme.vars.palette.divider}`, borderRadius: 1.5, p: 1 }}>
+          <Typography variant="overline" sx={{ px: 1.5, color: 'error.main' }}>
+            ผ้าค้างเกิน 7 วันมากที่สุด
+          </Typography>
+          {longOutstanding.length === 0 ? (
+            <Typography variant="body2" sx={{ px: 1.5, py: 1, color: 'text.disabled' }}>
+              ไม่มีตู้ที่มีผ้าค้างเกิน 7 วัน
+            </Typography>
+          ) : (
+            longOutstanding.map((c) => renderRow(c, `${fNumber(c.stats.age.over7)} ชิ้น`, 'error'))
+          )}
+        </Box>
+        <Box sx={{ border: `1px dashed ${theme.vars.palette.divider}`, borderRadius: 1.5, p: 1 }}>
+          <Typography variant="overline" sx={{ px: 1.5, color: 'warning.main' }}>
+            ไม่ได้สแกนก่อนเติมเกิน 3 วัน
+          </Typography>
+          {notAudited.length === 0 ? (
+            <Typography variant="body2" sx={{ px: 1.5, py: 1, color: 'text.disabled' }}>
+              ทุกตู้ตรวจนับภายใน 3 วัน
+            </Typography>
+          ) : (
+            notAudited.map((c) =>
+              renderRow(c, c.lastAudit ? `${fAge(c.lastAudit.at)}ที่แล้ว` : 'ยังไม่เคย', 'warning')
+            )
+          )}
+        </Box>
+      </Box>
+    </Card>
+  );
+}
+
 // ---------- แยกตามประเภทผ้า ----------
 
-function CategoryTable({ node, categoriesById }) {
+function CategoryTable({ node, categoriesById, onOpenItems }) {
   const theme = useTheme();
   const [query, setQuery] = useState('');
   const [showEmpty, setShowEmpty] = useState(false);
@@ -544,7 +838,7 @@ function CategoryTable({ node, categoriesById }) {
         icon="solar:t-shirt-bold-duotone"
         color="secondary"
         title="แยกตามประเภทผ้า"
-        subheader={`${[...node.byCategory.values()].filter((r) => r.qty > 0).length} ประเภทที่มีผ้าค้าง`}
+        subheader={`${[...node.byCategory.values()].filter((r) => r.qty > 0).length} ประเภทที่มีผ้าค้าง · กดแถวเพื่อดูแท็กรายชิ้น`}
       />
 
       <Stack
@@ -625,7 +919,14 @@ function CategoryTable({ node, categoriesById }) {
                 {rows.map((r) => {
                   const pct = r.parQty ? Math.round((r.qtyAgainstPar / r.parQty) * 100) : null;
                   return (
-                    <TableRow key={r.fabricCategoryId} hover>
+                    <TableRow
+                      key={r.fabricCategoryId}
+                      hover
+                      onClick={
+                        r.qty > 0 ? () => onOpenItems({ categoryId: r.fabricCategoryId }) : undefined
+                      }
+                      sx={{ cursor: r.qty > 0 ? 'pointer' : 'default' }}
+                    >
                       <TableCell>
                         <Stack direction="row" alignItems="center" spacing={1.25}>
                           <Box
@@ -682,13 +983,25 @@ function CategoryTable({ node, categoriesById }) {
                         </Typography>
                       </TableCell>
                       <TableCell align="right" sx={{ color: 'text.secondary' }}>
-                        {fNumber(r.inCabinetQty)}
+                        <QtyLink
+                          qty={r.inCabinetQty}
+                          title="ดูแท็กที่อยู่ในตู้"
+                          onClick={() =>
+                            onOpenItems({ categoryId: r.fabricCategoryId, status: 'WARD_CABINET' })
+                          }
+                        />
                       </TableCell>
                       <TableCell
                         align="right"
                         sx={{ color: r.inUseQty > 0 ? 'text.primary' : 'text.disabled' }}
                       >
-                        {fNumber(r.inUseQty)}
+                        <QtyLink
+                          qty={r.inUseQty}
+                          title="ดูแท็กที่ใช้งานที่วอร์ด"
+                          onClick={() =>
+                            onOpenItems({ categoryId: r.fabricCategoryId, status: 'IN_USE_WARD' })
+                          }
+                        />
                       </TableCell>
                       <TableCell>
                         {pct == null ? (
@@ -757,7 +1070,15 @@ function CategoryTable({ node, categoriesById }) {
 
 // ----------------------------------------------------------------------
 
-export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospitalTotal, onSelect }) {
+export function OutstandingDetailPanel({
+  node,
+  nodeMap,
+  categoriesById,
+  hospitalTotal,
+  onSelect,
+  onOpenItems,
+  onOpenAuditHistory,
+}) {
   const path = getAncestorPath(nodeMap, node.key);
   const { stats } = node;
   const pct = parPercent(stats);
@@ -765,7 +1086,13 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
 
   return (
     <Stack spacing={3}>
-      <DetailHero node={node} path={path} hospitalTotal={hospitalTotal} onSelect={onSelect} />
+      <DetailHero
+        node={node}
+        path={path}
+        hospitalTotal={hospitalTotal}
+        onSelect={onSelect}
+        onOpenItems={onOpenItems}
+      />
 
       <Box
         sx={{
@@ -781,6 +1108,7 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
           value={fNumber(stats.inCabinetQty)}
           unit="ชิ้น"
           caption="สแกนเติม / ตรวจนับแล้วเจอในตู้"
+          onClick={stats.inCabinetQty > 0 ? () => onOpenItems({ status: 'WARD_CABINET' }) : undefined}
         />
         <MiniStat
           icon="solar:user-hand-up-bold-duotone"
@@ -789,6 +1117,7 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
           value={fNumber(stats.inUseQty)}
           unit="ชิ้น"
           caption={`ตรวจนับตู้แล้วไม่เจอ · ${inUsePct}% ของผ้าค้าง`}
+          onClick={stats.inUseQty > 0 ? () => onOpenItems({ status: 'IN_USE_WARD' }) : undefined}
         />
         <MiniStat
           icon="solar:target-bold-duotone"
@@ -813,14 +1142,26 @@ export function OutstandingDetailPanel({ node, nodeMap, categoriesById, hospital
               ? 'ในตู้นี้'
               : `${fNumber(stats.activeCabinetCount)} / ${fNumber(stats.cabinetCount)} ตู้มีผ้าค้าง`
           }
+          onClick={stats.age.over7 > 0 ? () => onOpenItems({ age: 'over7' }) : undefined}
         />
       </Box>
 
-      <AgeDistribution stats={stats} />
+      {node.type === 'CABINET' && (
+        <CabinetAuditCard node={node} onOpenAuditHistory={onOpenAuditHistory} />
+      )}
+
+      <AgeDistribution stats={stats} onOpenItems={onOpenItems} />
+
+      <WatchListCard node={node} nodeMap={nodeMap} onSelect={onSelect} />
 
       <ChildrenSection node={node} onSelect={onSelect} />
 
-      <CategoryTable key={node.key} node={node} categoriesById={categoriesById} />
+      <CategoryTable
+        key={node.key}
+        node={node}
+        categoriesById={categoriesById}
+        onOpenItems={onOpenItems}
+      />
     </Stack>
   );
 }

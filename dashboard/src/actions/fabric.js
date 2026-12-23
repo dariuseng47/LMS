@@ -177,6 +177,8 @@ export function useGetFabricItemDetail(epcCode, hospitalId) {
     () => ({
       fabricItem: data?.fabricItem,
       scanHistory: data?.scanHistory || [],
+      // ประวัติรับผ้ารีเฟอร์ (เคยหลุดไปโรงพยาบาลอื่น) — ดู server referReceive.controller.js
+      referHistory: data?.referHistory || [],
       detailLoading: isLoading,
       detailError: error,
       refreshDetail: mutate,

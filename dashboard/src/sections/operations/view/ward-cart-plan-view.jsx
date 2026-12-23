@@ -4,7 +4,6 @@ import Chip from '@mui/material/Chip';
 import Grid from '@mui/material/Grid';
 import Stack from '@mui/material/Stack';
 import Table from '@mui/material/Table';
-import Alert from '@mui/material/Alert';
 import Button from '@mui/material/Button';
 import Avatar from '@mui/material/Avatar';
 import Divider from '@mui/material/Divider';
@@ -22,6 +21,8 @@ import AccordionDetails from '@mui/material/AccordionDetails';
 
 import { useSocketEvent } from 'src/hooks/use-socket-event';
 
+import { fDateTime } from 'src/utils/format-time';
+
 import { useGetRestockCartPlan } from 'src/actions/restockCartPlan';
 
 import { Iconify } from 'src/components/iconify';
@@ -31,13 +32,109 @@ import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 import { SpecialParChip } from 'src/components/special-par-chip';
 
+import { fAge } from 'src/sections/ward-outstanding/ward-outstanding-utils';
+
 import { WardCartPlanSummaryCard } from './ward-cart-plan-summary-card';
+
+// ----------------------------------------------------------------------
+
+const STALE_AUDIT_MS = 3 * 24 * 60 * 60 * 1000;
+const msSince = (date) => (date ? Date.now() - new Date(String(date).replace(' ', 'T')).getTime() : Infinity);
+
+function BasisTile({ icon, color, label, at, caption }) {
+  return (
+    <Box
+      sx={{
+        p: 1.75,
+        flex: 1,
+        minWidth: 200,
+        borderRadius: 1.5,
+        bgcolor: 'background.paper',
+        border: (t) => `1px solid ${t.vars.palette.divider}`,
+      }}
+    >
+      <Stack direction="row" spacing={1} alignItems="center" sx={{ mb: 0.75 }}>
+        <Iconify icon={icon} width={20} sx={{ color: `${color}.main` }} />
+        <Typography variant="caption" sx={{ color: 'text.secondary', fontWeight: 600 }}>
+          {label}
+        </Typography>
+      </Stack>
+      <Typography variant="subtitle1">{at ? fDateTime(at) : 'ยังไม่มีข้อมูล'}</Typography>
+      <Typography variant="caption" sx={{ color: 'text.disabled' }}>
+        {at ? `${fAge(at)}ที่แล้ว` : ''}
+        {caption ? `${at ? ' · ' : ''}${caption}` : ''}
+      </Typography>
+    </Box>
+  );
+}
+
+// บอกชัดๆ ว่าแผนจัดผ้าเข้ารถนี้ "คำนวณจากข้อมูลถึงเมื่อไร" และ "จากการสแกนล่าสุดเมื่อไร"
+function CartPlanBasisCard({ generatedAt, basis, cabinetCount, onRefresh }) {
+  return (
+    <Card
+      sx={{
+        p: 2.5,
+        border: (t) => `1px solid ${t.vars.palette.info.light}`,
+        bgcolor: (t) => `rgba(${t.vars.palette.info.mainChannel} / 0.06)`,
+      }}
+    >
+      <Stack direction={{ xs: 'column', sm: 'row' }} spacing={1.5} alignItems={{ sm: 'center' }} sx={{ mb: 2 }}>
+        <Avatar sx={{ bgcolor: 'info.main', color: 'common.white' }}>
+          <Iconify icon="solar:calculator-bold-duotone" width={24} />
+        </Avatar>
+        <Box sx={{ flexGrow: 1 }}>
+          <Typography variant="h6">
+            คำนวณจากข้อมูล ณ {generatedAt ? fDateTime(generatedAt) : '—'}
+          </Typography>
+          <Typography variant="body2" sx={{ color: 'text.secondary' }}>
+            <b>น่าจะเหลือในตู้</b> = ผ้าที่สแกนเติมเข้าตู้ หรือสแกนตรวจนับตู้แล้วเจอ{' '}
+            <b>ครั้งล่าสุด</b> และยังไม่ถูกรับคืน (รับผ้าหลังซัก / เข้าสต๊อค) ·{' '}
+            <b>จัดขึ้นรถ</b> = Par − น่าจะเหลือในตู้ — ตัวเลขอัปเดตเองเมื่อมีการสแกน
+          </Typography>
+        </Box>
+        <Button
+          variant="contained"
+          color="info"
+          onClick={onRefresh}
+          startIcon={<Iconify icon="solar:refresh-bold-duotone" />}
+          sx={{ flexShrink: 0 }}
+        >
+          คำนวณใหม่
+        </Button>
+      </Stack>
+      <Stack direction="row" flexWrap="wrap" gap={1.5}>
+        <BasisTile
+          icon="solar:clipboard-check-bold-duotone"
+          color="secondary"
+          label="สแกนตรวจนับตู้ก่อนเติม ล่าสุด"
+          at={basis?.lastAuditAt}
+          caption={
+            basis ? `เคยตรวจนับแล้ว ${basis.auditedCabinetCount}/${cabinetCount} ตู้` : undefined
+          }
+        />
+        <BasisTile
+          icon="solar:delivery-bold-duotone"
+          color="success"
+          label="สแกนเติมผ้าเข้าตู้ ล่าสุด"
+          at={basis?.lastFillAt}
+        />
+        <BasisTile
+          icon="solar:washing-machine-bold-duotone"
+          color="warning"
+          label="รับผ้ากลับ / รับผ้าหลังซัก ล่าสุด"
+          at={basis?.lastReturnAt}
+          caption="ผ้าที่รับคืนแล้วถูกหักออกจากตู้"
+        />
+      </Stack>
+    </Card>
+  );
+}
 
 // ----------------------------------------------------------------------
 
 // onStartScan(cabinetId) = ปุ่ม "สแกนจ่ายผ้าเข้าตู้นี้" ต่อตู้ -> ไปแท็บสแกนรับ-ส่งผ้า (เลือกตู้ + อ้างอิงแผนให้เลย)
 export function WardCartPlanView({ hospitalId, onStartScan }) {
-  const { generatedAt, cabinets, summary, totals, cartPlanLoading, refreshCartPlan } =
+  const { generatedAt, basis, cabinets, summary, totals, cartPlanLoading, refreshCartPlan } =
     useGetRestockCartPlan(hospitalId);
 
   // ผ้าถูกจ่าย/รับคืน/ตรวจนับตู้/เปลี่ยนสถานะ จากที่ไหนก็ตาม -> คำนวณแผนใหม่ทันที
@@ -46,6 +143,7 @@ export function WardCartPlanView({ hospitalId, onStartScan }) {
   useSocketEvent('scan:cabinet-audit', refreshCartPlan);
   useSocketEvent('scan:wash-receive', refreshCartPlan);
   useSocketEvent('scan:status-change', refreshCartPlan);
+  useSocketEvent('par:updated', refreshCartPlan);
 
   if (cartPlanLoading) return <LoadingScreen />;
 
@@ -55,12 +153,12 @@ export function WardCartPlanView({ hospitalId, onStartScan }) {
 
   return (
     <Stack spacing={3}>
-      <Alert severity="info" icon={<Iconify icon="solar:cart-large-4-bold-duotone" />}>
-        พนักงานเติมผ้าเปิดหน้านี้ก่อนออกรอบ เพื่อดูว่าต้องจัดผ้าแต่ละชนิดขึ้นรถกี่ชิ้น — ระบบประเมิน
-        &ldquo;ผ้าที่น่าจะยังอยู่ในตู้&rdquo; จากผ้าที่เคยสแกนเช็คตู้/สแกนเติมเข้าตู้
-        แล้วหักผ้าที่ถูกใช้ ไปแล้ว (สแกนรับคืน / เข้าโรงซัก / เข้าสต๊อค) จากนั้นเทียบกับ par level
-        ของตู้
-      </Alert>
+      <CartPlanBasisCard
+        generatedAt={generatedAt}
+        basis={basis}
+        cabinetCount={cabinets.length}
+        onRefresh={() => refreshCartPlan()}
+      />
 
       <Grid container spacing={2}>
         <Grid item xs={12} sm={4}>
@@ -127,6 +225,20 @@ export function WardCartPlanView({ hospitalId, onStartScan }) {
                       </Typography>
                       <Typography variant="caption" sx={{ color: 'text.secondary' }} noWrap>
                         {cab.wardName}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        component="div"
+                        noWrap
+                        sx={{
+                          color: msSince(cab.lastAudit?.at) > STALE_AUDIT_MS ? 'warning.main' : 'text.disabled',
+                        }}
+                      >
+                        <Iconify icon="solar:clipboard-check-bold-duotone" width={13} sx={{ mr: 0.5, verticalAlign: '-2px' }} />
+                        {cab.lastAudit
+                          ? `สแกนก่อนเติมล่าสุด ${fDateTime(cab.lastAudit.at)} (${fAge(cab.lastAudit.at)}ที่แล้ว) · เจอในตู้ ${cab.lastAudit.foundQty} ชิ้น`
+                          : 'ยังไม่เคยสแกนตรวจนับตู้ก่อนเติม — ยอดในตู้มาจากการสแกนเติมเท่านั้น'}
+                        {cab.lastFillAt ? ` · เติมล่าสุด ${fAge(cab.lastFillAt)}ที่แล้ว` : ''}
                       </Typography>
                     </Box>
                     <Chip

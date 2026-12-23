@@ -49,6 +49,12 @@ export const endpoints = {
     confirm: (id) => `/scan-sessions/${id}/confirm`,
     cancel: (id) => `/scan-sessions/${id}/cancel`,
   },
+  // รับผ้ารีเฟอร์ — ผ้าที่หลุดไปโรงพยาบาลอื่นแล้วได้คืน (server/src/routes/referReceive.routes.js)
+  referReceive: {
+    root: '/refer-receive',
+    lookup: '/refer-receive/lookup',
+    sources: '/refer-receive/sources',
+  },
   operations: {
     wardIssue: '/scans/ward-issue',
     wardReceive: '/scans/ward-receive',

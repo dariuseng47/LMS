@@ -74,6 +74,23 @@ export const endpoints = {
   },
   wardOutstanding: {
     get: '/ward-outstanding',
+    items: '/ward-outstanding/items',
+    auditRounds: '/ward-outstanding/audit-rounds',
+    auditRoundItems: (id) => `/ward-outstanding/audit-rounds/${id}/items`,
+    fillMap: '/ward-outstanding/fill-map',
+  },
+  referReceive: {
+    root: '/refer-receive',
+    lookup: '/refer-receive/lookup',
+    sources: '/refer-receive/sources',
+    details: (id) => `/refer-receive/${id}`,
+  },
+  parVersions: {
+    root: '/par-versions',
+    current: '/par-versions/current',
+    upload: '/par-versions/upload',
+    details: (id) => `/par-versions/${id}`,
+    rollback: (id) => `/par-versions/${id}/rollback`,
   },
   washReceiveReport: {
     get: '/wash-receive-report',

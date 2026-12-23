@@ -3,6 +3,8 @@ import { useMemo } from 'react';
 
 import axios, { fetcher, endpoints } from 'src/utils/axios';
 
+import { invalidateParDependents } from './wardOutstanding';
+
 // ----------------------------------------------------------------------
 
 const swrOptions = {
@@ -65,10 +67,12 @@ export function useGetParLevels(cabinetId, hospitalId) {
 
 export async function saveParLevels(cabinetId, parLevels) {
   await axios.put(endpoints.cabinets.parLevels(cabinetId), { parLevels });
+  invalidateParDependents();
 }
 
 // ยืนยัน Par ที่ระบบตั้งให้อัตโนมัติจากการเติมผ้าเพิ่มพิเศษ เป็น Par ปกติ (เอาป้าย "เพิ่มพิเศษ" ออก)
 // (โรงพยาบาลมาจากตู้ — ไม่ต้องส่ง hospitalId เหมือน saveParLevels)
 export async function confirmSpecialParLevel(cabinetId, fabricCategoryId) {
   await axios.post(endpoints.cabinets.confirmSpecialPar(cabinetId), { fabricCategoryId });
+  invalidateParDependents();
 }

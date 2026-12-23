@@ -43,6 +43,7 @@ import { TablePaginationBar } from 'src/components/table';
 import { EmptyContent } from 'src/components/empty-content';
 import { LoadingScreen } from 'src/components/loading-screen';
 
+import { WardFillMapView } from './ward-fill-map-view';
 import { SectionAvatar } from './restock-section-avatar';
 import { WardIssueHistoryReportPDF } from '../ward-issue-history-report-pdf';
 
@@ -86,6 +87,8 @@ export function WardIssueHistoryView({ hospitalId }) {
 
   const [granularity, setGranularity] = useState('day');
   const [anchor, setAnchor] = useState(dayjs());
+  // map = ผังตึก/แผนก กดดูว่าแต่ละจุดเติมอะไร กี่ชิ้น แท็กอะไร | table = สรุป + ตารางรายชิ้นแบบเดิม
+  const [display, setDisplay] = useState('map');
 
   const activeGran = GRANULARITIES.find((g) => g.value === granularity) ?? GRANULARITIES[0];
 
@@ -249,7 +252,25 @@ export function WardIssueHistoryView({ hospitalId }) {
             </Typography>
           </Box>
 
-          {exportButtons}
+          <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
+            <ToggleButtonGroup
+              exclusive
+              size="small"
+              color="primary"
+              value={display}
+              onChange={(_, value) => value && setDisplay(value)}
+            >
+              <ToggleButton value="map" sx={{ px: 1.5, gap: 0.75 }}>
+                <Iconify icon="solar:buildings-2-bold-duotone" width={18} />
+                ผังตึก / แผนก
+              </ToggleButton>
+              <ToggleButton value="table" sx={{ px: 1.5, gap: 0.75 }}>
+                <Iconify icon="solar:list-bold-duotone" width={18} />
+                สรุป & ตาราง
+              </ToggleButton>
+            </ToggleButtonGroup>
+            {display === 'table' && exportButtons}
+          </Stack>
         </Box>
 
         <Box sx={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 1.5 }}>
@@ -305,7 +326,20 @@ export function WardIssueHistoryView({ hospitalId }) {
         </Box>
       </Card>
 
-      {reportLoading ? (
+      {display === 'map' && (
+        <WardFillMapView
+          hospitalId={hospitalId}
+          startDate={range.start.format('YYYY-MM-DD')}
+          endDate={range.end.format('YYYY-MM-DD')}
+          rangeLabel={
+            granularity === 'day'
+              ? range.start.locale('th').format('D MMM BBBB')
+              : `${range.start.locale('th').format('D MMM BBBB')} — ${range.end.locale('th').format('D MMM BBBB')}`
+          }
+        />
+      )}
+
+      {display === 'table' && (reportLoading ? (
         <LoadingScreen />
       ) : (
         <>
@@ -373,7 +407,7 @@ export function WardIssueHistoryView({ hospitalId }) {
             onRefresh={() => refreshReport()}
           />
         </>
-      )}
+      ))}
     </Stack>
   );
 }

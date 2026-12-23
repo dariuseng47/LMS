@@ -5,7 +5,9 @@ import { SortableContext, rectSortingStrategy } from '@dnd-kit/sortable';
 import { useSensor, DndContext, useSensors, closestCenter, PointerSensor } from '@dnd-kit/core';
 
 import Box from '@mui/material/Box';
+import Tab from '@mui/material/Tab';
 import Card from '@mui/material/Card';
+import Tabs from '@mui/material/Tabs';
 import Button from '@mui/material/Button';
 import Dialog from '@mui/material/Dialog';
 import Typography from '@mui/material/Typography';
@@ -17,6 +19,7 @@ import { useBoolean } from 'src/hooks/use-boolean';
 import { usePermission } from 'src/hooks/use-has-permission';
 import { useEffectiveHospital } from 'src/hooks/use-effective-hospital';
 
+import { varAlpha } from 'src/theme/styles';
 import { useGetCabinets } from 'src/actions/cabinets';
 import { DashboardContent } from 'src/layouts/dashboard';
 import { useGetFabricCategories } from 'src/actions/fabric';
@@ -33,6 +36,7 @@ import { useAuthContext } from 'src/auth/hooks';
 import { RoleBasedGuard } from 'src/auth/guard';
 
 import { BuildingBoard } from '../building-board';
+import { ParUploadView } from '../par-upload-view';
 import { DepartmentFormDialog } from '../department-form-dialog';
 import { LEVEL_LABEL, buildDepartmentTree } from '../organization-constants';
 
@@ -80,6 +84,9 @@ export function OrganizationTreeView() {
     });
     return map;
   }, [cabinets]);
+
+  // structure = ผังโครงสร้าง (เดิม) | par = อัปเดต Par (maximum) ด้วยไฟล์ Excel + ประวัติเวอร์ชัน
+  const [tab, setTab] = useState('structure');
 
   const formDialog = useBoolean();
   const [formState, setFormState] = useState({
@@ -174,7 +181,7 @@ export function OrganizationTreeView() {
           heading="ผังโครงสร้างโรงพยาบาล"
           links={[{ name: 'โครงสร้างโรงพยาบาล' }, { name: 'ผังโครงสร้าง' }]}
           action={
-            canEdit && (
+            canEdit && tab === 'structure' && (
               <Button
                 variant="contained"
                 startIcon={<Iconify icon="mingcute:add-line" />}
@@ -185,10 +192,36 @@ export function OrganizationTreeView() {
               </Button>
             )
           }
-          sx={{ mb: { xs: 3, md: 5 } }}
+          sx={{ mb: { xs: 2, md: 3 } }}
         />
 
-        {canEdit && (
+        {hospitalId && (
+          <Tabs
+            value={tab}
+            onChange={(_, v) => setTab(v)}
+            sx={{
+              mb: 3,
+              boxShadow: (t) => `inset 0 -2px 0 0 ${varAlpha(t.vars.palette.grey['500Channel'], 0.08)}`,
+            }}
+          >
+            <Tab
+              value="structure"
+              iconPosition="start"
+              icon={<Iconify icon="solar:buildings-2-bold-duotone" width={22} />}
+              label="ผังโครงสร้าง"
+            />
+            <Tab
+              value="par"
+              iconPosition="start"
+              icon={<Iconify icon="vscode-icons:file-type-excel" width={22} />}
+              label="อัปเดต Par (maximum) ด้วยไฟล์ Excel"
+            />
+          </Tabs>
+        )}
+
+        {tab === 'par' && hospitalId && <ParUploadView hospitalId={hospitalId} canEdit={canEdit} />}
+
+        {tab === 'structure' && canEdit && (
           <Typography variant="caption" sx={{ color: 'text.secondary', mb: 2, display: 'block' }}>
             ลาก (ไอคอนจุด) เพื่อจัดลำดับตึก / ชั้น / แผนก ภายในระดับเดียวกันได้อิสระ
             ไม่ต้องเรียงเลขชั้นให้ครบ — จัดการตู้เก็บผ้าและจำนวนผ้าที่ต้องมี (par level)
@@ -196,7 +229,7 @@ export function OrganizationTreeView() {
           </Typography>
         )}
 
-        {!hospitalId ? (
+        {tab !== 'structure' ? null : !hospitalId ? (
           <Card sx={{ p: 2 }}>
             <EmptyContent title="กรุณาเลือกโรงพยาบาลก่อน" sx={{ py: 10 }} />
           </Card>

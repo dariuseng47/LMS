@@ -24,6 +24,8 @@ import wardOutstandingRoutes from './wardOutstanding.routes.js';
 import decommissionRequestsRoutes from './decommissionRequests.routes.js';
 import washReceiveReportRoutes from './washReceiveReport.routes.js';
 import loginPopupImagesRoutes from './loginPopupImages.routes.js';
+import referReceiveRoutes from './referReceive.routes.js';
+import parVersionsRoutes from './parVersions.routes.js';
 
 const router = Router();
 
@@ -50,6 +52,8 @@ router.use('/ward-outstanding', wardOutstandingRoutes);
 router.use('/decommission-requests', decommissionRequestsRoutes);
 router.use('/wash-receive-report', washReceiveReportRoutes);
 router.use('/login-popup-images', loginPopupImagesRoutes);
+router.use('/refer-receive', referReceiveRoutes);
+router.use('/par-versions', parVersionsRoutes);
 
 // fabricRoutes mount ที่ '/' (root) เพราะ endpoint จริงเป็น path แบนๆ เช่น /fabric-items,
 // /fabric-lots ไม่ใช่ /fabric/items — ต้อง mount เป็นตัวสุดท้ายเสมอ ไม่งั้น router.use(authenticate)

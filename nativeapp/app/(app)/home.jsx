@@ -35,6 +35,13 @@ const quickActions = [
     icon: 'delete-sweep-outline',
     perm: 'handheld.hold.view',
   },
+  // ผ้าที่หลุดไปโรงพยาบาลอื่นแล้วได้คืน — สแกนดูแผนกสุดท้าย + บันทึกที่มา/สาเหตุ (เหมือนเว็บ › รับผ้ารีเฟอร์)
+  {
+    href: '/refer-receive',
+    label: 'รับผ้ารีเฟอร์',
+    icon: 'hospital-marker',
+    perm: 'handheld.refer_receive.view',
+  },
   // ไม่ผูกสิทธิ์ — ทุกคนเห็น ป้าย "มีเวอร์ชันใหม่" ขึ้นเมื่อ server มี apk ที่ build ใหม่กว่า (src/update)
   { href: '/app-update', label: 'อัปเดตแอป', icon: 'cellphone-arrow-down', updateBadge: true },
 ];

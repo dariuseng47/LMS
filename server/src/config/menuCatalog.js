@@ -104,6 +104,15 @@ export const MENU_MODULES = [
     roleDefaults: { ADMIN: VIEW, OPERATOR: VIEW },
   },
   {
+    // รับผ้ารีเฟอร์ — สแกนผ้าที่หลุดไปโรงพยาบาลอื่นแล้วได้คืน บันทึกที่มา/สาเหตุ (migration 044)
+    base: 'web.operations.refer_receive',
+    channel: 'web',
+    category: 'operations',
+    label: 'รับผ้ารีเฟอร์',
+    actions: VIEW_EDIT,
+    roleDefaults: { ADMIN: VIEW_EDIT, OPERATOR: VIEW_EDIT },
+  },
+  {
     base: 'web.operations.ward',
     channel: 'web',
     category: 'operations',
@@ -256,6 +265,15 @@ export const MENU_MODULES = [
     channel: 'handheld',
     category: 'operations',
     label: 'รับ-ส่งผ้าวอร์ด',
+    actions: VIEW_EDIT,
+    roleDefaults: { ADMIN: VIEW_EDIT, OPERATOR: VIEW_EDIT },
+  },
+  {
+    // รับผ้ารีเฟอร์ บน handheld — endpoint เดียวกับเว็บ (migration 044)
+    base: 'handheld.refer_receive',
+    channel: 'handheld',
+    category: 'operations',
+    label: 'รับผ้ารีเฟอร์',
     actions: VIEW_EDIT,
     roleDefaults: { ADMIN: VIEW_EDIT, OPERATOR: VIEW_EDIT },
   },

@@ -11,6 +11,7 @@ import { hasAnyPermission, permKeysForLegacy } from '../utils/permissions.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { registerFabricItems } from '../services/fabricRegistration.js';
 import { resolveRegistrationTarget } from '../services/fabricLots.js';
+import { fetchReferHistoryForItem } from './referReceive.controller.js';
 
 // ยิง event ให้ dashboard ที่เปิดหน้า "รายการพัก & ชำรุด" ค้างอยู่เห็นรายการใหม่ทันทีไม่ต้องรีเฟรช
 // (ห้อง hospital:<id> เดียวกับที่ scans.controller.js/scanSessions.controller.js ใช้)
@@ -343,7 +344,10 @@ export const getFabricItemDetail = asyncHandler(async (req, res) => {
     [tenantId, fabricItem.id]
   );
 
-  return res.json({ fabricItem, scanHistory });
+  // ประวัติ "รับผ้ารีเฟอร์" (เคยหลุดไปโรงพยาบาลอื่นแล้วได้คืน) — ดู referReceive.controller.js
+  const referHistory = await fetchReferHistoryForItem(tenantId, fabricItem.id);
+
+  return res.json({ fabricItem, scanHistory, referHistory });
 });
 
 async function findTenantScopedItem(tenantId, id) {

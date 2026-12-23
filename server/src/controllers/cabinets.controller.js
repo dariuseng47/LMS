@@ -4,6 +4,7 @@ import { resolveTenantId, assertTenantWritable } from '../utils/tenant.js';
 import { scopedQuery } from '../db/scopedQuery.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { getGlobalSettings } from '../utils/globalSettings.js';
+import { emitToHospital } from './scans.controller.js';
 
 async function findTenantScopedCabinet(tenantId, id) {
   const rows = await scopedQuery(pool, tenantId).select('cabinets', { id, deleted_at: null });
@@ -156,6 +157,8 @@ export const confirmSpecialParLevel = asyncHandler(async (req, res) => {
     req.auth.userId
   );
 
+  // หน้าที่ใช้ Par (สรุปจำนวนผ้าจ่ายใช้งาน / จัดผ้าเข้ารถ) รีเฟรชตามทันที
+  emitToHospital(cabinet.hospital_id, 'par:updated', { cabinetId: cabinet.id });
   return res.status(204).send();
 });
 
@@ -238,5 +241,6 @@ export const upsertParLevels = asyncHandler(async (req, res) => {
   await resolveSpecialAdditions(edited, 'EDITED', req.auth.userId);
   await resolveSpecialAdditions(removed, 'REMOVED', req.auth.userId);
 
+  emitToHospital(tenantId, 'par:updated', { cabinetId: cabinet.id });
   return res.status(204).send();
 });

@@ -141,6 +141,7 @@ export default function AppLayout() {
       <Tabs.Screen name="status-change" options={{ href: null, title: 'เปลี่ยนสถานะผ้า' }} />
       <Tabs.Screen name="change-category" options={{ href: null, title: 'เปลี่ยนประเภทผ้า' }} />
       <Tabs.Screen name="decommission" options={{ href: null, title: 'จำหน่ายผ้าชำรุด' }} />
+      <Tabs.Screen name="refer-receive" options={{ href: null, title: 'รับผ้ารีเฟอร์' }} />
       <Tabs.Screen name="select-hospital" options={{ href: null, title: 'เลือกโรงพยาบาล' }} />
       <Tabs.Screen name="app-update" options={{ href: null, title: 'อัปเดตแอป' }} />
       <Tabs.Screen name="overview" options={{ href: null, title: 'ภาพรวมผ้า' }} />
