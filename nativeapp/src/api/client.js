@@ -15,6 +15,10 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 export const AUTH_TIMEOUT_MS = 15_000;
 
 const NETWORK_RETRY_DELAYS_MS = [1500, 3000];
+const GATEWAY_STATUSES = new Set([502, 503, 504]);
+// error code ที่ server ใช้ตอบ /auth/refresh เมื่อ token ใช้ไม่ได้จริง (ถูกเพิกถอน/หมดอายุ/ครบเพดานเซสชัน)
+// — server/src/controllers/auth.controller.js
+const SESSION_DEAD_CODES = new Set(['UNAUTHORIZED', 'SESSION_EXPIRED']);
 
 export const apiClient = axios.create({ baseURL, timeout: DEFAULT_TIMEOUT_MS });
 // Server uses this to gate certain actions behind approval when they originate from the
@@ -105,10 +109,11 @@ apiClient.interceptors.response.use(
 
       try {
         const refreshToken = await getRefreshToken();
+        if (!refreshToken) throw { error: 'UNAUTHORIZED', message: 'ไม่พบ refresh token' };
         const { data } = await apiClient.post(
           endpoints.auth.refresh,
           { refreshToken },
-          { timeout: AUTH_TIMEOUT_MS }
+          { timeout: AUTH_TIMEOUT_MS, retryOnNetworkError: true }
         );
 
         await setTokens({ accessToken: data.accessToken, refreshToken: data.refreshToken });
@@ -121,9 +126,15 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         resolvePendingQueue(refreshError, null);
-        await clearTokens();
-        clearAuthHeader();
-        onSessionExpired();
+        // เดิมล้าง token + เด้งไปหน้า login ทุกกรณีที่ refresh ไม่ผ่าน — รวมถึงตอนเน็ตสะดุด / server กำลัง
+        // restart (Passenger ปิด-เปิด process เองเป็นระยะ) ทั้งที่เซสชันยังดีอยู่ ผู้ใช้เลยหลุดกลางงานแล้ว
+        // ต้อง login ใหม่ ตอนนี้ออกจากระบบเฉพาะตอน server ตอบชัด ๆ ว่า refresh token ใช้ไม่ได้แล้ว
+        // นอกนั้นเก็บ token ไว้ request ถัดไปจะลอง refresh ใหม่เอง
+        if (SESSION_DEAD_CODES.has(refreshError?.error)) {
+          await clearTokens();
+          clearAuthHeader();
+          onSessionExpired();
+        }
         return Promise.reject(refreshError);
       } finally {
         isRefreshing = false;
@@ -136,9 +147,11 @@ apiClient.interceptors.response.use(
     // ลองซ้ำเฉพาะ request ที่ไม่เปลี่ยนข้อมูล (GET หรือ POST ที่ติด retryOnNetworkError เช่น lookup แท็ก)
     // — ห้ามลองซ้ำ request บันทึกข้อมูล (จ่ายผ้า/รับผ้า ฯลฯ) เพราะไม่รู้ว่ารอบแรกถึง server แล้วหรือยัง
     const isTimeoutError = error.code === 'ECONNABORTED' || error.code === 'ETIMEDOUT';
+    // 502/503/504 = proxy หน้า server ตอบแทนเพราะ process Node ยังไม่ขึ้น (ช่วง restart) — ลองซ้ำได้เหมือนต่อไม่ติด
+    const isServerStarting = GATEWAY_STATUSES.has(error.response?.status);
     const isRetrySafe =
       originalRequest && (originalRequest.method === 'get' || originalRequest.retryOnNetworkError);
-    if (!error.response && !isTimeoutError && isRetrySafe) {
+    if ((!error.response || isServerStarting) && !isTimeoutError && isRetrySafe) {
       const attempt = originalRequest._networkRetry ?? 0;
       if (attempt < NETWORK_RETRY_DELAYS_MS.length) {
         originalRequest._networkRetry = attempt + 1;
@@ -159,6 +172,14 @@ apiClient.interceptors.response.use(
       });
     }
 
-    return Promise.reject(error.response.data || 'Something went wrong!');
+    // proxy ตอบหน้า HTML (502/503) หรือ body ว่าง — ไม่มี .message ให้หน้าจอโชว์ ส่งข้อความไทยแทน
+    if (isServerStarting || !error.response.data || typeof error.response.data !== 'object') {
+      return Promise.reject({
+        error: 'SERVER_UNAVAILABLE',
+        message: 'เซิร์ฟเวอร์กำลังเริ่มระบบใหม่ กรุณารอสักครู่แล้วลองใหม่',
+      });
+    }
+
+    return Promise.reject(error.response.data);
   }
 );

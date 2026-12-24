@@ -1,8 +1,10 @@
 import { apiClient } from './client';
 import { endpoints } from './endpoints';
 
+// ทีละชิ้น — หน้าวอร์ดยิงต่อกันเป็นลูป ใช้ timeout สั้นกว่า default (60 วิ) ไม่งั้นชิ้นที่ค้างชิ้นเดียว
+// ทำให้ทั้งลูปหยุดรอนานจนดูเหมือนแอปค้าง
 export async function wardIssueScan(payload) {
-  const { data } = await apiClient.post(endpoints.operations.wardIssue, payload);
+  const { data } = await apiClient.post(endpoints.operations.wardIssue, payload, { timeout: 20_000 });
   return data;
 }
 
