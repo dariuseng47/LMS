@@ -89,7 +89,7 @@ export function initReaderAgentNamespace(io) {
     console.log(
       `[reader-agent] เชื่อมต่อ: hospital=${hospitalId} device=${deviceId}` +
         (agentName ? ` (${agentName})` : '') +
-        ` จาก ${socket.handshake.address}`
+        ` จาก ${socket.handshake.address} pid=${process.pid}`
     );
 
     // บอก agent ว่า token นี้คือ device ไหน — agent ใช้ยิง heartbeat ให้หน้าอุปกรณ์ขึ้น ONLINE
@@ -97,7 +97,7 @@ export function initReaderAgentNamespace(io) {
 
     socket.on('disconnect', (reason) => {
       unregister(hospitalId, socket.id);
-      console.log(`[reader-agent] หลุด: hospital=${hospitalId} device=${deviceId} (${reason})`);
+      console.log(`[reader-agent] หลุด: hospital=${hospitalId} device=${deviceId} (${reason}) pid=${process.pid}`);
     });
   });
 
