@@ -8,6 +8,8 @@ import { UPLOAD_ROOT } from './middleware/upload.js';
 import { errorHandler } from './middleware/errorHandler.js';
 import { corsMiddleware, helmetMiddleware } from './middleware/security.js';
 
+const SLOW_REQUEST_MS = 3000;
+
 export function createApp() {
   const app = express();
 
@@ -21,6 +23,25 @@ export function createApp() {
   if (env.NODE_ENV === 'production') {
     app.set('trust proxy', 1);
   }
+
+  // log request ที่ช้า / พัง / ผู้ใช้ตัดทิ้งก่อนได้คำตอบ — ไม่ log ทุก request (log ของ Plesk จะท่วม)
+  // ใช้ไล่เคส "แอปหมุนค้าง" ที่ไม่มี error ขึ้น: เห็นว่า request ไหนช้า กี่วิ หรือมาไม่ถึง Node เลย
+  app.use((req, res, next) => {
+    const startedAt = Date.now();
+    const report = (label) => {
+      const ms = Date.now() - startedAt;
+      if (label === 'finish' && ms < SLOW_REQUEST_MS && res.statusCode < 500) return;
+      console.warn(
+        `[${new Date().toISOString()}] ${label === 'finish' ? 'ช้า/พัง' : 'client ตัดก่อนตอบ'} ` +
+          `${req.method} ${req.originalUrl} status=${res.statusCode} ${ms}ms user=${req.auth?.userId ?? '-'}`
+      );
+    };
+    res.on('finish', () => report('finish'));
+    res.on('close', () => {
+      if (!res.writableFinished) report('close');
+    });
+    next();
+  });
 
   app.use(helmetMiddleware);
   app.use(corsMiddleware);
