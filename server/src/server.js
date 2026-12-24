@@ -40,6 +40,21 @@ const procTag = () => {
 process.on('exit', (code) => {
   console.log(`[${new Date().toISOString()}] process ปิด code=${code} (${procTag()})`);
 });
+// log 24 ธ.ค. เห็น "process ปิด code=0" โดยไม่มีบรรทัด "ได้รับ SIG..." นำหน้า = มีโค้ดอื่นเรียก process.exit(0)
+// (โค้ดเราเรียกแค่ใน signal handler) — สงสัย Passenger loader สั่งปิดผ่านการปิด stdin
+// log stack ตอนเรียก exit ไว้ ถ้ามาจาก Passenger จะเห็น path ของ node-loader / passenger ใน stack
+const originalExit = process.exit.bind(process);
+process.exit = (code) => {
+  const stack = new Error().stack.split('\n').slice(2, 8).join(' | ');
+  console.log(`[${new Date().toISOString()}] process.exit(${code ?? ''}) ถูกเรียกจาก: ${stack}`);
+  return originalExit(code);
+};
+process.stdin.on?.('end', () => {
+  console.log(`[${new Date().toISOString()}] stdin ปิด (Passenger ขอให้ปิด?) (${procTag()})`);
+});
+console.log(
+  `[${new Date().toISOString()}] เริ่ม process pid=${process.pid} ppid=${process.ppid} argv=${process.argv.slice(1).join(' ')}`
+);
 // ดูแนวโน้มแรมทุก 5 นาที — ถ้าโดนฆ่าเพราะแรมเกิน จะเห็น rss ไต่ขึ้นก่อนหายไป
 setInterval(() => {
   console.log(`[${new Date().toISOString()}] สถานะ (${procTag()})`);
