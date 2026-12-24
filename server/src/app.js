@@ -6,7 +6,7 @@ import routes from './routes/index.js';
 import downloadRoutes from './routes/download.routes.js';
 import { UPLOAD_ROOT } from './middleware/upload.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { corsMiddleware, globalRateLimiter, helmetMiddleware } from './middleware/security.js';
+import { corsMiddleware, helmetMiddleware } from './middleware/security.js';
 
 export function createApp() {
   const app = express();
@@ -15,7 +15,7 @@ export function createApp() {
 
   // production (welcleankhoka.com) รันหลัง reverse proxy ของ Plesk (nginx terminate TLS แล้วส่งต่อ
   // เป็น HTTP ธรรมดามาที่ Node บน port ภายใน) — ถ้าไม่ตั้งค่านี้ req.ip ของทุก request จะกลายเป็น
-  // IP ของ proxy เดียวกันหมด (ไม่ใช่ IP ผู้ใช้จริง) ทำให้ globalRateLimiter/authRateLimiter/
+  // IP ของ proxy เดียวกันหมด (ไม่ใช่ IP ผู้ใช้จริง) ทำให้ authRateLimiter/
   // pinLoginRateLimiter (ผูก key กับ req.ip) นับรวมผู้ใช้ทุกคนเป็นโควตาเดียวกัน — คนหนึ่งโดนบล็อก
   // จะทำให้คนอื่นโดนบล็อกไปด้วย ตั้งเป็น 1 (เชื่อ proxy hop แรกสุด) พอสำหรับ layout แบบนี้
   if (env.NODE_ENV === 'production') {
@@ -26,7 +26,6 @@ export function createApp() {
   app.use(corsMiddleware);
   app.use(express.json({ limit: '1mb' }));
   app.use(cookieParser());
-  app.use(globalRateLimiter);
 
   // เสิร์ฟไฟล์ที่อัปโหลด (เช่น รูปพัก/ชำรุด, รูป popup หลัง login) — ชื่อไฟล์เป็น UUID สุ่มเสมอ
   // (ดู middleware/upload.js) จึงเดาชื่อไฟล์คนอื่นไม่ได้ ไม่ต้องผ่าน authenticate เพื่อให้ <img src>
