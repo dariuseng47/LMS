@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
+import { logEvent } from '../diagnostics/clientLog';
 import { getReaderPower, getSelectedDeviceId, NONE_DEVICE_ID } from './deviceSettings';
 import { getDriver } from './drivers';
 
@@ -61,6 +62,14 @@ function installDispatchers(reader) {
   if (reader.dispatchersInstalled) return;
   reader.dispatchersInstalled = true;
   const { scanner, event } = reader.driver;
+  // error จาก SDK เครื่องอ่าน (ไม่มีหน้าไหนฟังอยู่ เดิมหายเงียบ) — จดลง log ปัญหา
+  if (event.ExeError) {
+    scanner.on(event.ExeError, (payload) => {
+      logEvent('warn', 'rfid', `เครื่องอ่าน RFID แจ้ง error: ${typeof payload === 'string' ? payload : JSON.stringify(payload)}`, {
+        deviceId: reader.deviceId,
+      });
+    });
+  }
   [event.Tag, event.TriggerDown, event.TriggerUp].filter(Boolean).forEach((name) => {
     scanner.on(name, (payload) => {
       const listeners = reader.eventListeners[name];
@@ -87,6 +96,7 @@ function connectReader(reader) {
     .then((ok) => {
       if (seq !== reader.connectSeq) return;
       if (!ok) {
+        logEvent('error', 'rfid', 'เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ', { deviceId: reader.deviceId });
         setReaderStatus(reader, 'error', 'เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ');
         return;
       }
@@ -105,6 +115,9 @@ function connectReader(reader) {
     })
     .catch((err) => {
       if (seq !== reader.connectSeq) return;
+      logEvent('error', 'rfid', `เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ: ${err?.message || '-'}`, {
+        deviceId: reader.deviceId,
+      });
       setReaderStatus(reader, 'error', err?.message || 'เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ');
     });
 }

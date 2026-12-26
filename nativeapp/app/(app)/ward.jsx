@@ -12,6 +12,7 @@ import {
   wardReceiveScan,
 } from '../../src/api/operations.api';
 import { AppButton } from '../../src/components/AppButton';
+import { logEvent } from '../../src/diagnostics/clientLog';
 import { AppCard } from '../../src/components/AppCard';
 import {
   buildParFillRows,
@@ -332,6 +333,7 @@ export default function WardScreen() {
     const succeededCodes = new Set();
     const failed = [];
     let connectionFailStreak = 0;
+    const submitStartedAt = Date.now();
     setIssueProgress({ done: 0, total: codes.length });
     for (const code of codes) {
       // ต่อ server ไม่ได้ติดกันหลายชิ้น (เน็ตหลุด / server กำลัง restart) — หยุดก่อน ไม่ให้แต่ละชิ้นที่เหลือ
@@ -351,6 +353,23 @@ export default function WardScreen() {
       setIssueProgress((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
     }
     const notSent = codes.length - succeeded.length - failed.length;
+    logEvent(
+      failed.length > 0 || notSent > 0 ? 'warn' : 'info',
+      'flow',
+      `จ่ายผ้าเข้าตู้: สำเร็จ ${succeeded.length}/${codes.length}` +
+        (failed.length ? ` · ไม่สำเร็จ ${failed.length}` : '') +
+        (notSent ? ` · ยังไม่ได้ส่ง ${notSent}` : ''),
+      {
+        cabinetId,
+        roundId: auditResult?.roundId ?? null,
+        total: codes.length,
+        ok: succeeded.length,
+        failed: failed.length,
+        notSent,
+        ms: Date.now() - submitStartedAt,
+        firstError: failed[0]?.message ?? null,
+      }
+    );
     setIssueProgress(null);
     setSubmitting(false);
     issueSubmittingRef.current = false;
