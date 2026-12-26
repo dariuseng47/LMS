@@ -155,8 +155,33 @@ function resolvePendingQueue(error, accessToken) {
   pendingQueue = [];
 }
 
+// ---- เวลาของ server เทียบกับนาฬิกาเครื่อง ------------------------------------------------------
+// handheld บางเครื่องนาฬิกาเพี้ยน (ไม่ได้เปิดตั้งเวลาอัตโนมัติ) — ตัวนับเวลาเซสชัน 8 ชม. (SessionTimeoutModal)
+// เดิมเทียบกับนาฬิกาเครื่องตรง ๆ ถ้าเครื่องเดินเร็ว จะเด้งออกจากระบบก่อนเวลา (เร็วเกิน 8 ชม. = เด้งทันทีหลัง login)
+// จึงจำส่วนต่างจาก header Date ของทุก response ไว้ แล้วให้ตัวนับใช้ getServerNow() แทน Date.now()
+let serverOffsetMs = 0;
+let clockSkewLogged = false;
+const CLOCK_SKEW_WARN_MS = 2 * 60 * 1000;
+
+function rememberServerTime(response) {
+  const serverMs = Date.parse(response?.headers?.date);
+  if (!Number.isFinite(serverMs)) return;
+  serverOffsetMs = serverMs - Date.now();
+  if (!clockSkewLogged && Math.abs(serverOffsetMs) > CLOCK_SKEW_WARN_MS) {
+    clockSkewLogged = true;
+    logEvent('warn', 'app', `นาฬิกาเครื่องเพี้ยนจาก server ${Math.round(serverOffsetMs / 60000)} นาที`, {
+      offsetSec: Math.round(serverOffsetMs / 1000),
+    });
+  }
+}
+
+export function getServerNow() {
+  return Date.now() + serverOffsetMs;
+}
+
 apiClient.interceptors.response.use(
   (response) => {
+    rememberServerTime(response);
     finishRequestLog(response.config);
     return response;
   },

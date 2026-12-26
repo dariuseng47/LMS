@@ -6,7 +6,9 @@ import { AppButton } from '../components/AppButton';
 import { brand, surface } from '../theme/colors';
 import { radius } from '../theme/theme';
 import { type } from '../theme/typography';
+import { getServerNow } from '../api/client';
 import { getSessionExpiresAt } from '../api/tokenStore';
+import { logEvent } from '../diagnostics/clientLog';
 
 // เพดานอายุเซสชันรวม 8 ชม. คำนวณและบังคับจริงฝั่ง server เสมอ (ดู
 // server/src/controllers/auth.controller.js#sessionExpiresAtOf + middleware/authenticate.js)
@@ -48,9 +50,14 @@ export function SessionTimeoutModal({ onForceLogout }) {
         return;
       }
 
-      const remaining = new Date(expiresAtRaw).getTime() - Date.now();
+      // เทียบกับเวลา server ไม่ใช่นาฬิกาเครื่อง (ดู getServerNow ใน api/client.js)
+      const remaining = new Date(expiresAtRaw).getTime() - getServerNow();
 
       if (remaining <= 0) {
+        logEvent('info', 'auth', 'ครบเวลาเซสชัน 8 ชม. — ออกจากระบบอัตโนมัติ', {
+          expiresAt: expiresAtRaw,
+          deviceSkewSec: Math.round((getServerNow() - Date.now()) / 1000),
+        });
         handleForceLogout();
         return;
       }
