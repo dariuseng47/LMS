@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Platform } from 'react-native';
+import { AppState, Platform } from 'react-native';
 
 import { logEvent } from '../diagnostics/clientLog';
 import { getReaderPower, getSelectedDeviceId, NONE_DEVICE_ID } from './deviceSettings';
@@ -107,6 +107,7 @@ function connectReader(reader) {
           if (seq !== reader.connectSeq) return;
           try {
             scanner.setAntennaPower(String(power));
+            logEvent('info', 'rfid', `ต่อเครื่องอ่าน RFID แล้ว ตั้งกำลังส่ง ${power} dBm`, { deviceId: reader.deviceId, power });
           } catch {
             // เพิกเฉย — เครื่องที่ไม่ใช่ handheld ตัวจริงอาจ throw จาก native lib
           }
@@ -149,6 +150,37 @@ function releaseReader(reader) {
     setReaderStatus(reader, 'idle');
   }, DISCONNECT_GRACE_MS);
 }
+
+// ---- กลับมา foreground: เช็คว่าเครื่องอ่านยังต่ออยู่จริง ---------------------------------------
+// เดิมสถานะ "connected" ฝั่ง JS ค้างอยู่ตลอด แม้ native ตัดการเชื่อมต่อไปแล้ว (Orca: onLostConnect ตัดเอง,
+// เครื่องหลับนาน ๆ) → ไกกดไม่อ่านจนต้องปิดแอปเข้าใหม่ ตอนนี้ถามสถานะจริงหลังกลับมา ถ้าหลุดต่อใหม่ให้เอง
+// (connectReader ตั้ง power กลับให้ด้วย) ส่วนค่า power/โหมดไก native ตั้งกลับเองตอน onHostResume แล้ว
+const RESUME_CHECK_DELAY_MS = 1500;
+const IS_CONNECTED_TIMEOUT_MS = 3000;
+
+function nativeIsConnected(scanner) {
+  return Promise.race([
+    Promise.resolve(scanner.isConnected?.()).then((v) => v !== false),
+    // native บางรุ่นไม่เรียก callback กลับเลย (Orca ตอนยังไม่มี thread) — ถือว่ายังต่ออยู่ ไม่ต่อใหม่มั่ว ๆ
+    new Promise((resolve) => setTimeout(() => resolve(true), IS_CONNECTED_TIMEOUT_MS)),
+  ]).catch(() => true);
+}
+
+AppState.addEventListener('change', (next) => {
+  if (next !== 'active') return;
+  setTimeout(() => {
+    readers.forEach((reader) => {
+      if (reader.refs === 0 || reader.status !== 'connected') return;
+      nativeIsConnected(reader.driver.scanner).then((stillConnected) => {
+        if (stillConnected || reader.refs === 0 || reader.status !== 'connected') return;
+        logEvent('warn', 'rfid', 'เครื่องอ่าน RFID หลุดระหว่างพักแอป — ต่อใหม่ให้อัตโนมัติ', {
+          deviceId: reader.deviceId,
+        });
+        connectReader(reader);
+      });
+    });
+  }, RESUME_CHECK_DELAY_MS);
+});
 
 export function useRfidReader({ enabled, deviceId }) {
   const [resolvedId, setResolvedId] = useState(deviceId ?? NONE_DEVICE_ID);

@@ -58,10 +58,26 @@ public abstract class RNRfidOrca50Thread extends Thread {
 
 	public abstract void dispatchEvent(String name, WritableArray data);
 
+	// ค่า power ล่าสุดที่ JS สั่ง (-1 = ยังไม่เคยสั่ง) — ตั้งกลับหลังโมดูลถูกปิด/เปิดไฟตอนพักแอป
+	private volatile int lastPower = -1;
+
 	public void onHostResume() {
 		if (isConnected()) {
 			ModuleManager.newInstance().setUHFStatus(true);
 			ModuleManager.newInstance().setScanStatus(true);
+			// onHostPause ตัดไฟโมดูล UHF (setUHFStatus(false)) พอเปิดไฟใหม่ค่าที่ตั้งไว้ (โหมดปุ่มไก firmware /
+			// กำลังส่ง) อาจกลับเป็นค่าเริ่มต้นของโมดูล — อาการ "กดไกไม่อ่าน" หรือ "อ่านไม่ไกลเหมือนเดิม" หลังพักหน้าจอ
+			// ตั้งกลับให้หลังรอโมดูลบูตสักครู่ (ทำบน thread แยก ห้ามหน่วง UI thread)
+			new Thread(() -> {
+				try {
+					Thread.sleep(800);
+					if (!isConnected() || mReaderHelper == null) return;
+					mReaderHelper.setTrigger(true);
+					if (lastPower > 0) mReaderHelper.setOutputPower(btReadId, (byte) lastPower);
+				} catch (Throwable ex) {
+					HandleError(ex instanceof Exception ? (Exception) ex : new Exception(ex.getMessage(), ex));
+				}
+			}).start();
 		}
 	}
 
@@ -198,8 +214,9 @@ public abstract class RNRfidOrca50Thread extends Thread {
 	}
 
 	public void setAntennaPower(String powerLevel) {
+		lastPower = Integer.parseInt(powerLevel);
 		if (isConnected()) {
-			byte power = (byte) Integer.parseInt(powerLevel);
+			byte power = (byte) lastPower;
 			mReaderHelper.setOutputPower(btReadId, power);
 		}
 	}
