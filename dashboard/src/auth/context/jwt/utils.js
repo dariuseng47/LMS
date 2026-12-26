@@ -69,7 +69,7 @@ export async function setSession(accessToken) {
 
       axios.defaults.headers.common.Authorization = `Bearer ${accessToken}`;
 
-      const decodedToken = jwtDecode(accessToken); // access token อายุ 15 นาที (ดู server/.env ACCESS_TOKEN_TTL)
+      const decodedToken = jwtDecode(accessToken); // access token อายุ 12 ชม. (ดู server/.env ACCESS_TOKEN_TTL)
 
       if (decodedToken && 'exp' in decodedToken) {
         tokenExpired(decodedToken.exp);

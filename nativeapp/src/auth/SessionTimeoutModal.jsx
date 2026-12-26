@@ -10,7 +10,7 @@ import { getServerNow } from '../api/client';
 import { getSessionExpiresAt } from '../api/tokenStore';
 import { logEvent } from '../diagnostics/clientLog';
 
-// เพดานอายุเซสชันรวม 8 ชม. คำนวณและบังคับจริงฝั่ง server เสมอ (ดู
+// เพดานอายุเซสชันรวม 12 ชม. (server/.env SESSION_MAX_TTL_HOURS) คำนวณและบังคับจริงฝั่ง server เสมอ (ดู
 // server/src/controllers/auth.controller.js#sessionExpiresAtOf + middleware/authenticate.js)
 // component นี้แค่ "เฝ้าดู" เวลาที่ server บอกไว้ (SecureStore, อัปเดตทุกครั้งที่ signIn/fetchMe/
 // silent refresh — ดู tokenStore.js) แล้วเตือน + auto logout ให้ตรงเวลาแบบ client-side เท่านั้น
@@ -54,7 +54,7 @@ export function SessionTimeoutModal({ onForceLogout }) {
       const remaining = new Date(expiresAtRaw).getTime() - getServerNow();
 
       if (remaining <= 0) {
-        logEvent('info', 'auth', 'ครบเวลาเซสชัน 8 ชม. — ออกจากระบบอัตโนมัติ', {
+        logEvent('info', 'auth', 'ครบเวลาเซสชัน 12 ชม. — ออกจากระบบอัตโนมัติ', {
           expiresAt: expiresAtRaw,
           deviceSkewSec: Math.round((getServerNow() - Date.now()) / 1000),
         });
@@ -81,7 +81,7 @@ export function SessionTimeoutModal({ onForceLogout }) {
         <View style={styles.card}>
           <Text style={[type.subtitle1, styles.title]}>เซสชันใกล้หมดอายุ</Text>
           <Text style={[type.body2, styles.body]}>
-            เพื่อความปลอดภัย ระบบจะให้ออกจากระบบอัตโนมัติเมื่อครบ 8 ชั่วโมงนับจากเข้าสู่ระบบ
+            เพื่อความปลอดภัย ระบบจะให้ออกจากระบบอัตโนมัติเมื่อครบ 12 ชั่วโมงนับจากเข้าสู่ระบบ
             กรุณาบันทึกงานที่ทำค้างไว้ก่อน
           </Text>
           <Text style={[type.h3, styles.countdown]}>

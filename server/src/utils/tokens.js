@@ -4,7 +4,7 @@ import jwt from 'jsonwebtoken';
 
 import { env } from '../config/env.js';
 
-// Access Token: อายุสั้น (15 นาที default) แนบผ่าน Authorization: Bearer
+// Access Token: อายุตาม ACCESS_TOKEN_TTL (12 ชม. default — เท่าเพดานเซสชัน ลดจังหวะ refresh ที่ชนตอน server restart) แนบผ่าน Authorization: Bearer
 // session_started_at (unix seconds) = เวลา login ครั้งแรกของ "เซสชัน" นี้ ไม่เปลี่ยนตาม refresh
 // ที่ตามมา — ใช้บังคับเพดานอายุเซสชันรวม (SESSION_MAX_TTL_HOURS) แยกจากอายุ token แต่ละใบ
 // ดู authenticate.js middleware และ auth.controller.js#refresh
@@ -28,7 +28,7 @@ export function verifyAccessToken(token) {
 
 // Refresh Token: อายุยาว (7 วัน default) + track ใน DB (refresh_tokens) เพื่อ whitelist/rotate/revoke ได้
 // session_started_at ต้องถูก "สืบทอด" มาจาก token เดิมทุกครั้งที่ rotate (ดู issueTokenPair ใน
-// auth.controller.js) ห้าม reset เป็นเวลาปัจจุบัน ไม่งั้นเพดาน 8 ชม. จะไม่มีผลตราบใดที่ยัง active ต่อเนื่อง
+// auth.controller.js) ห้าม reset เป็นเวลาปัจจุบัน ไม่งั้นเพดานเซสชัน (SESSION_MAX_TTL_HOURS) จะไม่มีผลตราบใดที่ยัง active ต่อเนื่อง
 export function signRefreshToken({ userId, sessionStartedAt }) {
   return jwt.sign(
     { sub: String(userId), session_started_at: sessionStartedAt },

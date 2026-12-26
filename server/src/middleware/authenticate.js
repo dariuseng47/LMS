@@ -20,7 +20,7 @@ export async function authenticate(req, res, next) {
     payload = verifyAccessToken(token);
 
     // เช็คเพดานอายุเซสชันรวม (SESSION_MAX_TTL_HOURS) ตรงนี้ด้วย — ให้ทันทีที่เจอ ไม่ต้องรอ
-    // access token ใบนี้หมดอายุเองก่อน (สูงสุด 15 นาที) ค่อยไปโดนบล็อกจริงตอน /auth/refresh
+    // access token ใบนี้หมดอายุเองก่อน (ACCESS_TOKEN_TTL) ค่อยไปโดนบล็อกจริงตอน /auth/refresh
     // token เก่า (ก่อนมี claim นี้) จะไม่มี session_started_at — ปล่อยผ่าน ให้ refresh ครั้งถัดไป
     // เริ่มนับเซสชันใหม่แทน (ดู auth.controller.js#issueTokenPair)
     if (payload.session_started_at) {
@@ -48,7 +48,7 @@ export async function authenticate(req, res, next) {
   }
 
   // เช็คสถานะบัญชี + perm_version ทุก request — ปิด/ลบบัญชี หรือลดสิทธิ์ ให้มีผลทันที
-  // ไม่ต้องรอ access token ใบเดิม (สูงสุด 15 นาที) หมดอายุก่อน
+  // ไม่ต้องรอ access token ใบเดิม (ACCESS_TOKEN_TTL) หมดอายุก่อน
   // อ่านผ่าน authCache (TTL 30 วิ) — จุดที่แก้ users/สิทธิ์ ทุกจุดล้าง cache ของ user นั้นทันทีอยู่แล้ว
   // จึงยังมีผล "ทันที" เหมือนเดิม แค่ไม่ต้องถาม DB ซ้ำทุก request (ดู utils/authCache.js)
   //   token.perm_version < users.perm_version  -> 401 PERM_STALE -> client เรียก /auth/refresh

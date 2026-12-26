@@ -7,7 +7,7 @@ import * as SecureStore from 'expo-secure-store';
 
 const ACCESS_TOKEN_KEY = 'welgroup_access_token';
 const REFRESH_TOKEN_KEY = 'welgroup_refresh_token';
-// ISO timestamp ของเวลาที่ "เซสชัน" (เพดานรวม 8 ชม. นับจาก login ครั้งแรก ไม่ใช่อายุ token แต่ละใบ)
+// ISO timestamp ของเวลาที่ "เซสชัน" (เพดานรวม 12 ชม. นับจาก login ครั้งแรก ไม่ใช่อายุ token แต่ละใบ)
 // จะหมดอายุจริง — server เป็นคนคำนวณเสมอ (ดู server/src/controllers/auth.controller.js
 // #sessionExpiresAtOf) มิเรอร์ค่าเดียวกับ dashboard/src/auth/context/jwt/constant.js ฝั่งเว็บ
 const SESSION_EXPIRES_AT_KEY = 'welgroup_session_expires_at';

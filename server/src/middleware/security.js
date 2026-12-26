@@ -86,7 +86,7 @@ export const pinChangeRateLimiter = rateLimit({
 // /auth/refresh ถูกเรียกอัตโนมัติเบื้องหลังตอน access token หมดอายุ (ทุกแท็บ/ทุกครั้งที่เปิดหน้าใหม่)
 // ไม่ใช่ช่องทาง brute-force เดารหัสผ่าน (ต้องมี refresh token cookie ที่ถูกต้องอยู่แล้ว)
 // จึงให้โควตาสูงกว่า login มาก เพื่อไม่ให้การใช้งานปกติหลายแท็บโดนบล็อก
-// นับต่อ IP — handheld/คอมทุกเครื่องในโรงพยาบาลแชร์ IP เดียว (NAT) และ refresh ทุก ~15 นาที
+// นับต่อ IP — handheld/คอมทุกเครื่องในโรงพยาบาลแชร์ IP เดียว (NAT) และ refresh ตามอายุ access token (ACCESS_TOKEN_TTL)
 export const refreshRateLimiter = rateLimit({
   handler: limitHandler("refreshRateLimiter"),
   windowMs: 15 * 60 * 1000,

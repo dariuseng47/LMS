@@ -17,7 +17,7 @@ import { getSessionExpiresAt } from './utils';
 
 // ----------------------------------------------------------------------
 
-// เพดานอายุเซสชันรวม 8 ชม. คำนวณและบังคับจริงฝั่ง server เสมอ (ดู auth.controller.js
+// เพดานอายุเซสชันรวม 12 ชม. (server/.env SESSION_MAX_TTL_HOURS) คำนวณและบังคับจริงฝั่ง server เสมอ (ดู auth.controller.js
 // #sessionExpiresAtOf + authenticate.js) — component นี้แค่ "เฝ้าดู" เวลาที่ server บอกไว้
 // (sessionStorage, อัปเดตทุกครั้งที่ login/checkUserSession/silent refresh) แล้วเตือน + auto
 // logout ให้ตรงเวลาแบบ client-side เท่านั้น ต่อให้ popup/timer ฝั่งนี้พลาดด้วยเหตุผลใดก็ตาม
@@ -81,7 +81,7 @@ export function SessionTimeoutWatcher() {
       <DialogTitle>เซสชันใกล้หมดอายุ</DialogTitle>
       <DialogContent sx={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
         <Typography variant="body2">
-          เพื่อความปลอดภัย ระบบจะให้ออกจากระบบอัตโนมัติเมื่อครบ 8 ชั่วโมงนับจากเข้าสู่ระบบ
+          เพื่อความปลอดภัย ระบบจะให้ออกจากระบบอัตโนมัติเมื่อครบ 12 ชั่วโมงนับจากเข้าสู่ระบบ
           กรุณาบันทึกงานที่ทำค้างไว้ก่อน
         </Typography>
         <Typography variant="h3" sx={{ textAlign: 'center' }}>

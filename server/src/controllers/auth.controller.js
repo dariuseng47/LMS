@@ -41,7 +41,7 @@ function refreshCookieOptions() {
 }
 
 // sessionStartedAt: วินาที login ครั้งแรกของเซสชันนี้ — omit ตอนเรียกจาก login (เซสชันใหม่ ใช้เวลา
-// ปัจจุบัน) ต้องส่งมาตอนเรียกจาก refresh() เพื่อสืบทอดต่อ ไม่ให้เพดาน 8 ชม. ถูก reset ทุกครั้งที่ refresh
+// ปัจจุบัน) ต้องส่งมาตอนเรียกจาก refresh() เพื่อสืบทอดต่อ ไม่ให้เพดานเซสชัน (SESSION_MAX_TTL_HOURS) ถูก reset ทุกครั้งที่ refresh
 async function issueTokenPair(user, sessionStartedAt = Math.floor(Date.now() / 1000)) {
   const accessToken = signAccessToken({
     userId: user.id,
