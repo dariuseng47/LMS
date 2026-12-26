@@ -98,3 +98,17 @@ export const refreshRateLimiter = rateLimit({
     message: "พยายามเข้าสู่ระบบบ่อยเกินไป กรุณาลองใหม่ภายหลัง",
   },
 });
+
+// POST /client-logs — แอป handheld ส่ง log ปัญหาของเครื่องขึ้นมา (ไม่บังคับ login เพราะต้องส่งได้แม้ login
+// ไม่ผ่าน) จึงกันยิงถล่มด้วย limit ต่อ IP — ทั้งโรงพยาบาลแชร์ IP เดียว แต่ละเครื่องส่งห่างกันอย่างน้อย ~30 วิ
+export const clientLogRateLimiter = rateLimit({
+  handler: limitHandler("clientLogRateLimiter"),
+  windowMs: 5 * 60 * 1000,
+  max: 300,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: {
+    error: "TOO_MANY_REQUESTS",
+    message: "ส่ง log บ่อยเกินไป กรุณารอสักครู่",
+  },
+});

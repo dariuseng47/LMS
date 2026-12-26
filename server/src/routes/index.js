@@ -26,10 +26,13 @@ import washReceiveReportRoutes from './washReceiveReport.routes.js';
 import loginPopupImagesRoutes from './loginPopupImages.routes.js';
 import referReceiveRoutes from './referReceive.routes.js';
 import parVersionsRoutes from './parVersions.routes.js';
+import clientLogsRoutes from './clientLogs.routes.js';
 
 const router = Router();
 
 router.use('/auth', authRoutes);
+// log ปัญหาจากแอป handheld — ไม่บังคับ login (ดู clientLogs.routes.js)
+router.use('/client-logs', clientLogsRoutes);
 router.use('/hospitals', hospitalsRoutes);
 router.use('/users', usersRoutes);
 router.use('/devices', devicesRoutes);
