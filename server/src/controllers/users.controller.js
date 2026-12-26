@@ -421,7 +421,8 @@ export const updateUser = asyncHandler(async (req, res) => {
     }
     if (credentialsChanged) {
       await conn.query(
-        'UPDATE refresh_tokens SET revoked_at = NOW() WHERE user_id = ? AND revoked_at IS NULL',
+        // expires_at = NOW() ด้วย — ใบที่เพิ่ง rotate ไม่ได้ช่วงผ่อนผัน (auth.controller.js#refresh)
+        'UPDATE refresh_tokens SET revoked_at = NOW(), expires_at = NOW() WHERE user_id = ? AND expires_at > NOW()',
         [targetUser.id]
       );
     }

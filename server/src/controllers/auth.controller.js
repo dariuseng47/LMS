@@ -66,6 +66,8 @@ async function issueTokenPair(user, sessionStartedAt = Math.floor(Date.now() / 1
   return { accessToken, refreshToken, sessionStartedAt };
 }
 
+const REFRESH_ROTATION_GRACE_SECONDS = 30;
+
 function sessionExpiresAtOf(sessionStartedAt) {
   return new Date(sessionStartedAt * 1000 + env.SESSION_MAX_TTL_HOURS * 60 * 60 * 1000);
 }
@@ -219,8 +221,27 @@ export const refresh = asyncHandler(async (req, res) => {
   );
   const tokenRecord = tokenRows[0];
 
-  if (!tokenRecord || tokenRecord.revoked_at || new Date(tokenRecord.expires_at) < new Date()) {
+  if (!tokenRecord || new Date(tokenRecord.expires_at) < new Date()) {
     throw new AppError(401, 'UNAUTHORIZED', 'refresh token ถูกเพิกถอนหรือหมดอายุแล้ว');
+  }
+  if (tokenRecord.revoked_at) {
+    // ช่วงผ่อนผันหลัง rotate — เดิม token ที่เพิ่งถูก rotate ใช้ซ้ำไม่ได้เลยแม้แต่วินาทีเดียว ผู้ใช้หลุดเซสชัน
+    // ทั้งที่ไม่ได้ทำอะไรผิด เมื่อ: server ถูก restart / เน็ต 4G หลุด หลัง rotate แล้วแต่คำตอบไปไม่ถึงเครื่อง
+    // (เครื่องยังถือใบเก่า) หรือหลายแท็บบนเว็บ refresh พร้อมกัน → ยอมให้ใบที่ถูก "rotate" ใช้ซ้ำได้ภายใน
+    // REFRESH_ROTATION_GRACE_SECONDS วิ ใบที่ถูกเพิกถอนเพราะ logout / เปลี่ยนรหัส จะถูกตั้ง expires_at = NOW()
+    // ด้วยเสมอ จึงไม่เข้าเงื่อนไขนี้ (โดนตัดตั้งแต่เช็ค expires_at ด้านบน)
+    const [[grace]] = await pool.query(
+      `SELECT (revoked_at >= NOW() - INTERVAL ? SECOND AND expires_at > NOW()) AS ok
+       FROM refresh_tokens WHERE id = ?`,
+      [REFRESH_ROTATION_GRACE_SECONDS, tokenRecord.id]
+    );
+    if (!grace?.ok) {
+      throw new AppError(401, 'UNAUTHORIZED', 'refresh token ถูกเพิกถอนหรือหมดอายุแล้ว');
+    }
+    console.warn(
+      `[${new Date().toISOString()}] auth: refresh ซ้ำด้วย token ที่เพิ่ง rotate (ภายใน ` +
+        `${REFRESH_ROTATION_GRACE_SECONDS} วิ) user=${decoded.sub} ip=${req.ip} — ผ่อนผันให้`
+    );
   }
 
   const [userRows] = await pool.query(
@@ -234,7 +255,8 @@ export const refresh = asyncHandler(async (req, res) => {
   assertHandheldAllowed(req, user);
 
   // Rotation: เพิกถอน refresh token เก่าก่อนออกอันใหม่เสมอ (กัน replay)
-  await pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = ?', [
+  // revoked_at IS NULL — ใบที่ถูกใช้ซ้ำในช่วงผ่อนผันคงเวลา rotate ครั้งแรกไว้ ช่วงผ่อนผันจะไม่ถูกต่อไปเรื่อย ๆ
+  await pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE id = ? AND revoked_at IS NULL', [
     tokenRecord.id,
   ]);
 
@@ -274,7 +296,8 @@ export const logout = asyncHandler(async (req, res) => {
   const incomingToken = req.cookies?.[REFRESH_COOKIE_NAME] || req.body?.refreshToken;
 
   if (incomingToken) {
-    await pool.query('UPDATE refresh_tokens SET revoked_at = NOW() WHERE token_hash = ?', [
+    // expires_at = NOW() ด้วย — กันไม่ให้ใบที่ logout แล้วเข้าช่วงผ่อนผันหลัง rotate (ดู refresh)
+    await pool.query('UPDATE refresh_tokens SET revoked_at = NOW(), expires_at = NOW() WHERE token_hash = ?', [
       hashToken(incomingToken),
     ]);
   }
