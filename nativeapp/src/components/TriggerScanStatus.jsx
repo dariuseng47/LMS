@@ -1,4 +1,5 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
+import { useEffect, useState } from 'react';
 import { ActivityIndicator, StyleSheet, Text, View } from 'react-native';
 
 import { brand, sage } from '../theme/colors';
@@ -12,6 +13,23 @@ const RFID_STATUS_LABEL = {
   error: 'เชื่อมต่อเครื่องอ่านไม่สำเร็จ',
 };
 
+// ตรวจแท็กนานเกินนี้ = เน็ตสะดุด — บอกผู้ใช้ว่ารอมากี่วิแล้ว ไม่ให้ดูเหมือนแอปค้าง
+const SLOW_VERIFY_SEC = 4;
+
+function useElapsedSec(active) {
+  const [sec, setSec] = useState(0);
+  useEffect(() => {
+    if (!active) return undefined;
+    const startedAt = Date.now();
+    const timer = setInterval(() => setSec(Math.floor((Date.now() - startedAt) / 1000)), 1000);
+    return () => {
+      clearInterval(timer);
+      setSec(0);
+    };
+  }, [active]);
+  return sec;
+}
+
 // แถบสถานะเครื่องอ่าน + ตัวบอกว่า "กำลังกดปุ่มสแกน" ใช้ร่วมกับ useTriggerScan ทุกหน้าให้เหมือนกัน
 export function TriggerScanStatus({
   status,
@@ -24,9 +42,11 @@ export function TriggerScanStatus({
   verifying = false, // useTriggerScan กำลังตรวจกับ server ว่าแท็กลงทะเบียนแล้วหรือยัง
   verifyError = '',
 }) {
+  const verifySec = useElapsedSec(verifying);
   let label = idleLabel;
   if (busy) label = busyLabel;
   else if (triggerActive) label = activeLabel;
+  else if (verifying && verifySec >= SLOW_VERIFY_SEC) label = `เน็ตช้า กำลังตรวจสอบแท็ก... (${verifySec} วิ)`;
   else if (verifying) label = 'กำลังตรวจสอบแท็กกับระบบ...';
 
   return (

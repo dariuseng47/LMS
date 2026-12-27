@@ -37,6 +37,7 @@ function writeCache(epc, registered, item) {
   cache.set(cacheKey(epc), {
     registered,
     item: item || undefined,
+    fetchedAt: Date.now(),
     expiresAt: Date.now() + (registered ? POSITIVE_TTL_MS : NEGATIVE_TTL_MS),
   });
 }
@@ -55,6 +56,13 @@ export function rememberFabricLookup(items = [], notFoundCodes = []) {
 export function peekCachedFabricItem(epc) {
   const entry = cache.get(cacheKey(epc));
   if (!entry || entry.expiresAt < Date.now() || !entry.registered) return undefined;
+  return entry.item;
+}
+
+// ข้อมูลผ้าที่เพิ่งถาม server มาไม่เกิน maxAgeMs — ใหม่พอจะใช้แทนการถามสดได้ (ดู api/fabricInfoBatch.js)
+export function peekFreshFabricItem(epc, maxAgeMs) {
+  const entry = cache.get(cacheKey(epc));
+  if (!entry?.item || Date.now() - entry.fetchedAt > maxAgeMs) return undefined;
   return entry.item;
 }
 

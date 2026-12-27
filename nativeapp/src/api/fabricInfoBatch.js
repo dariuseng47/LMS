@@ -1,4 +1,4 @@
-import { rememberFabricLookup } from '../rfid/registeredTagFilter';
+import { peekFreshFabricItem, rememberFabricLookup } from '../rfid/registeredTagFilter';
 import { lookupFabricByEpcs } from './operations.api';
 
 // รวมการถามข้อมูลผ้า (ประเภท/สถานะ) ของหลายแท็กเป็น request เดียว — POST /tracking/lookup
@@ -11,6 +11,9 @@ import { lookupFabricByEpcs } from './operations.api';
 // รอบถัดไปได้ก้อนใหญ่ขึ้นเอง / ถามสดจาก server เสมอ (สถานะผ้าต้องเป็นปัจจุบัน) แล้วเติม cache ของ
 // registeredTagFilter ให้หน้าอื่นใช้ต่อ
 const FLUSH_DELAY_MS = 150;
+// แท็กที่เพิ่งผ่านตัวกรอง (registeredTagFilter) มีข้อมูลสดจาก endpoint เดียวกันอยู่แล้ว ไม่ต้องถามซ้ำ
+// สั้นพอที่สถานะ/ตำแหน่งยังเป็นปัจจุบัน — สแกนซ้ำทีหลังเกินช่วงนี้ถามสดตามเดิม
+const FRESH_MS = 3000;
 const BATCH_SIZE = 200; // server รับสูงสุด 500 ต่อ request
 
 const waiting = new Map(); // epc -> [{ resolve, reject }]
@@ -47,6 +50,8 @@ async function flush() {
 // ข้อมูลผ้าของแท็กเดียว — resolve เป็น item จาก lookup (epcCode, status, categoryName, fabricCategoryId,
 // currentLocationType, currentLocationId, …) หรือ null ถ้าไม่พบในระบบ / reject ถ้าถาม server ไม่สำเร็จ
 export function loadFabricInfo(epc) {
+  const fresh = peekFreshFabricItem(epc, FRESH_MS);
+  if (fresh) return Promise.resolve(fresh);
   return new Promise((resolve, reject) => {
     const list = waiting.get(epc);
     if (list) list.push({ resolve, reject });

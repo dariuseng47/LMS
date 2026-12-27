@@ -30,13 +30,27 @@ export async function fetchLocationByEpc(epc) {
 
 // ค้นผ้าหลายชิ้นในครั้งเดียว (หน้าสแกนค้นหาผ้าแบบ bulk) — คืน { items: [{ epcCode, status,
 // categoryName, locationName, lastEventType, lastScannedAt }], notFound: [epc] }
+//
+// ปกติตอบใน < 1 วิ — เดิมใช้ timeout รวม 60 วิ และไม่ลองใหม่ พอ request เดียวสะดุดบน 4G จอหมุน "กำลังตรวจสอบ
+// แท็กกับระบบ..." ค้างเต็มนาที แท็กที่สแกนเพิ่มก็ต่อคิวรอด้วย (แจ้ง 27 ธ.ค. 15:22) ตอนนี้ตัดเร็วแล้วยิงใหม่เอง
+// รอบหลังรอนานขึ้น เผื่อเน็ตช้าจริงแต่ยังเดินอยู่ (รวมแล้วรอไม่เกินเดิม 60 วิ)
+const LOOKUP_TIMEOUTS_MS = [10_000, 20_000, 30_000];
+
 export async function lookupFabricByEpcs(epcCodes) {
-  const { data } = await apiClient.post(
-    endpoints.operations.lookup,
-    { epcCodes },
-    { retryOnNetworkError: true } // อ่านอย่างเดียว ลองซ้ำได้ — ดู api/client.js
-  );
-  return data;
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      // eslint-disable-next-line no-await-in-loop
+      const { data } = await apiClient.post(
+        endpoints.operations.lookup,
+        { epcCodes },
+        // อ่านอย่างเดียว ลองซ้ำได้ — ดู api/client.js
+        { retryOnNetworkError: true, timeout: LOOKUP_TIMEOUTS_MS[attempt] }
+      );
+      return data;
+    } catch (err) {
+      if (err?.error !== 'TIMEOUT' || attempt >= LOOKUP_TIMEOUTS_MS.length - 1) throw err;
+    }
+  }
 }
 
 export async function fetchWardIssueRounds(params) {
