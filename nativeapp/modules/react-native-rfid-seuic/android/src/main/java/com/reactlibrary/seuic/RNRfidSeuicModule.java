@@ -190,13 +190,9 @@ public class RNRfidSeuicModule extends ReactContextBaseJavaModule implements Lif
                     scanKey.registerCallback(keyCallback, TRIGGER_SCANCODE);
 
                     connected = true;
-                } else {
-                    // เดิมคืน false เงียบ ๆ — บอกให้รู้ว่าล้มตรง open() (service เครื่องอ่านของ ROM ปฏิเสธ)
-                    emit("HandleError", "UHFService.open() = false (service เครื่องอ่านไม่ยอมเปิด — แอปอื่นจับอยู่/ยังไม่พร้อม)");
                 }
             } catch (Throwable t) {
-                // บอกชนิด error ด้วย (เช่น NoClassDefFoundError / SecurityException) ไม่ใช่แค่ข้อความ
-                emit("HandleError", t.getClass().getSimpleName() + ": " + t.getMessage());
+                emitError(t);
                 ok = false;
             }
             callback.invoke(ok);

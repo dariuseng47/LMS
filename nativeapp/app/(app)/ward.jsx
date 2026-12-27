@@ -12,7 +12,6 @@ import {
   wardReceiveScan,
 } from '../../src/api/operations.api';
 import { AppButton } from '../../src/components/AppButton';
-import { logEvent } from '../../src/diagnostics/clientLog';
 import { AppCard } from '../../src/components/AppCard';
 import {
   buildParFillRows,
@@ -32,10 +31,6 @@ import { alpha, brand, sage, surface } from '../../src/theme/colors';
 import { shadow } from '../../src/theme/shadows';
 import { radius } from '../../src/theme/theme';
 import { type } from '../../src/theme/typography';
-
-// ต่อ server ไม่ได้ติดกันกี่ชิ้นแล้วหยุดส่ง (ดู submitIssue) — error code จาก src/api/client.js
-const MAX_CONNECTION_FAIL_STREAK = 2;
-const CONNECTION_ERROR_CODES = new Set(['NETWORK_ERROR', 'TIMEOUT', 'SERVER_UNAVAILABLE']);
 
 const modes = [
   { key: 'issue', label: 'จ่ายผ้าไปวอร์ด' },
@@ -68,8 +63,6 @@ export default function WardScreen() {
 
   const [epc, setEpc] = useState('');
   const [submitting, setSubmitting] = useState(false);
-  // ความคืบหน้าตอนกดยืนยันจ่าย (ยิงทีละชิ้น) — เดิมปุ่มหมุนเฉย ๆ ไม่มีตัวเลข ผ้าเยอะ/เน็ตช้าจะดูเหมือนแอปค้าง
-  const [issueProgress, setIssueProgress] = useState(null); // { done, total } | null
   const [feedback, setFeedback] = useState(null); // { type: 'success'|'error', message }
   const [recent, setRecent] = useState([]);
 
@@ -332,45 +325,17 @@ export default function WardScreen() {
     const succeeded = [];
     const succeededCodes = new Set();
     const failed = [];
-    let connectionFailStreak = 0;
-    const submitStartedAt = Date.now();
-    setIssueProgress({ done: 0, total: codes.length });
     for (const code of codes) {
-      // ต่อ server ไม่ได้ติดกันหลายชิ้น (เน็ตหลุด / server กำลัง restart) — หยุดก่อน ไม่ให้แต่ละชิ้นที่เหลือ
-      // รอ timeout ต่อกันจนจอค้างเป็นนาที ชิ้นที่ยังไม่ได้ส่งค้างอยู่ในลิสต์ กดยืนยันซ้ำได้
-      if (connectionFailStreak >= MAX_CONNECTION_FAIL_STREAK) break;
       try {
         // eslint-disable-next-line no-await-in-loop
         const result = await wardIssueScan({ epcCode: code, cabinetId, roundId: auditResult?.roundId });
         succeeded.push(result);
         succeededCodes.add(code);
-        connectionFailStreak = 0;
         setRecent((prev) => [{ ...result, mode: 'issue', at: Date.now() }, ...prev].slice(0, 10));
       } catch (err) {
         failed.push({ code, message: err?.message || 'จ่ายไม่สำเร็จ' });
-        connectionFailStreak = CONNECTION_ERROR_CODES.has(err?.error) ? connectionFailStreak + 1 : 0;
       }
-      setIssueProgress((prev) => (prev ? { ...prev, done: prev.done + 1 } : prev));
     }
-    const notSent = codes.length - succeeded.length - failed.length;
-    logEvent(
-      failed.length > 0 || notSent > 0 ? 'warn' : 'info',
-      'flow',
-      `จ่ายผ้าเข้าตู้: สำเร็จ ${succeeded.length}/${codes.length}` +
-        (failed.length ? ` · ไม่สำเร็จ ${failed.length}` : '') +
-        (notSent ? ` · ยังไม่ได้ส่ง ${notSent}` : ''),
-      {
-        cabinetId,
-        roundId: auditResult?.roundId ?? null,
-        total: codes.length,
-        ok: succeeded.length,
-        failed: failed.length,
-        notSent,
-        ms: Date.now() - submitStartedAt,
-        firstError: failed[0]?.message ?? null,
-      }
-    );
-    setIssueProgress(null);
     setSubmitting(false);
     issueSubmittingRef.current = false;
     setIssuedByCategory((prev) => {
@@ -407,10 +372,7 @@ export default function WardScreen() {
         ? { type: 'success', message: `จ่ายผ้าเข้าตู้สำเร็จ ${succeeded.length} ชิ้น${specialNote}` }
         : {
             type: 'error',
-            message:
-              `สำเร็จ ${succeeded.length} ชิ้น · ไม่สำเร็จ ${failed.length} ชิ้น` +
-              (notSent > 0 ? ` · ยังไม่ได้ส่ง ${notSent} ชิ้น` : '') +
-              ` (${failed[0].message}) — กดยืนยันอีกครั้งเพื่อส่งชิ้นที่เหลือ`,
+            message: `สำเร็จ ${succeeded.length} ชิ้น · ไม่สำเร็จ ${failed.length} ชิ้น (${failed[0].message})`,
           }
     );
   };
@@ -833,11 +795,7 @@ export default function WardScreen() {
                 loading={submitting}
                 disabled={submitting || issueEpcCodes.length === 0 || parFill.checking > 0}
               >
-                {issueProgress
-                  ? `กำลังบันทึก ${issueProgress.done}/${issueProgress.total}…`
-                  : parFill.checking > 0
-                    ? 'กำลังตรวจผ้า…'
-                    : 'ยืนยันจ่ายผ้า'}
+                {parFill.checking > 0 ? 'กำลังตรวจผ้า…' : 'ยืนยันจ่ายผ้า'}
               </AppButton>
             </>
           )}

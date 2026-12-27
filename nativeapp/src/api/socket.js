@@ -1,6 +1,5 @@
 import { io } from 'socket.io-client';
 
-import { logEvent } from '../diagnostics/clientLog';
 import { getAccessToken } from './tokenStore';
 
 // Mirrors dashboard/src/utils/socket.js — same auth handshake (JWT in `auth.token`), same
@@ -30,15 +29,6 @@ export function connectSocket() {
     // เริ่มด้วย polling (HTTP ธรรมดา ผ่าน proxy ได้แน่) แล้วค่อยลอง upgrade เป็น websocket ถ้าทำได้
     // แบบเดียวกับ reader-agent ที่ใช้งานได้อยู่ — server ต้องรัน 1 process (ดู server/README.md)
     transports: ['polling', 'websocket'],
-  });
-  // จดลง log ปัญหา — ต่อ real-time ไม่ติด / หลุด (ยกเว้นตอนแอปตัดเอง เช่น logout/ต่อใหม่)
-  // ข้อความซ้ำติดกันถูกนับรวมใน clientLog เอง ไม่ท่วม
-  socket.on('connect_error', (err) => {
-    logEvent('warn', 'socket', `ต่อ real-time ไม่ติด: ${err?.message || '-'}`);
-  });
-  socket.on('disconnect', (reason) => {
-    if (reason === 'io client disconnect') return;
-    logEvent('info', 'socket', `real-time หลุด: ${reason}`);
   });
   return socket;
 }

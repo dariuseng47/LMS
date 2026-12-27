@@ -1,4 +1,3 @@
-import { useRouter } from 'expo-router';
 import { useState } from 'react';
 import {
   Image,
@@ -33,7 +32,6 @@ const KEYPAD_ROWS = [
 // สลับไปกรอก username/password แบบเดิมได้เสมอผ่าน segment ด้านบน — คงดีไซน์ card เดิมไว้ทั้งหมด
 export default function LoginScreen() {
   const { signIn, signInWithPin } = useAuth();
-  const router = useRouter();
   const [mode, setMode] = useState('pin'); // 'pin' | 'password'
 
   const [username, setUsername] = useState('');
@@ -258,10 +256,6 @@ export default function LoginScreen() {
             <Text style={[type.caption, styles.footer]}>
               Multi-Tenant IoT RFID Laundry Management System
             </Text>
-            {/* login ไม่ได้ก็ยังเปิดดูได้ว่าเกิดอะไรขึ้น (หน้า /diagnostics อยู่นอกกลุ่มที่ต้อง login) */}
-            <Pressable onPress={() => router.push('/diagnostics')} hitSlop={8} style={styles.diagnosticsLink}>
-              <Text style={[type.caption, styles.diagnosticsLinkText]}>ประวัติปัญหา</Text>
-            </Pressable>
           </ScrollView>
         </KeyboardAvoidingView>
       </SafeAreaView>
@@ -421,14 +415,5 @@ const styles = StyleSheet.create({
     color: brand.grey[400],
     textAlign: 'center',
     marginTop: 20,
-  },
-  diagnosticsLink: {
-    alignSelf: 'center',
-    marginTop: 8,
-    paddingVertical: 4,
-  },
-  diagnosticsLinkText: {
-    color: brand.grey[500],
-    textDecorationLine: 'underline',
   },
 });

@@ -1,7 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Platform } from 'react-native';
 
-import { logEvent } from '../diagnostics/clientLog';
 import { getReaderPower, getSelectedDeviceId, NONE_DEVICE_ID } from './deviceSettings';
 import { getDriver } from './drivers';
 
@@ -47,7 +46,6 @@ function getSharedReader(deviceId) {
     dispatchersInstalled: false,
     disconnectTimer: null,
     connectSeq: 0,
-    lastNativeError: null,
   };
   readers.set(driver, reader);
   return reader;
@@ -63,15 +61,6 @@ function installDispatchers(reader) {
   if (reader.dispatchersInstalled) return;
   reader.dispatchersInstalled = true;
   const { scanner, event } = reader.driver;
-  // error จาก SDK เครื่องอ่าน (ไม่มีหน้าไหนฟังอยู่ เดิมหายเงียบ) — จดลง log ปัญหา
-  if (event.ExeError) {
-    scanner.on(event.ExeError, (payload) => {
-      const text = typeof payload === 'string' ? payload : JSON.stringify(payload);
-      // จำไว้โชว์เป็นเหตุผลบนจอ ถ้า connect รอบนี้ล้ม (เดิมผู้ใช้เห็นแค่ "เชื่อมต่อไม่สำเร็จ" ไม่รู้ทำไม)
-      reader.lastNativeError = text;
-      logEvent('warn', 'rfid', `เครื่องอ่าน RFID แจ้ง error: ${text}`, { deviceId: reader.deviceId });
-    });
-  }
   [event.Tag, event.TriggerDown, event.TriggerUp].filter(Boolean).forEach((name) => {
     scanner.on(name, (payload) => {
       const listeners = reader.eventListeners[name];
@@ -89,41 +78,16 @@ function addReaderListener(reader, name, cb) {
   return () => reader.eventListeners[name]?.delete(cb);
 }
 
-// connect ไม่ผ่านรอบแรก ลองใหม่ให้เองอีกครั้ง — โมดูล UHF บางทียังบูตไม่เสร็จ (เพิ่งเปิดเครื่อง/เพิ่งอัปเดตแอป
-// process เก่ายังปล่อยพอร์ตไม่ทัน) ลองซ้ำหลังรอสักครู่มักผ่าน
-const CONNECT_RETRY_DELAY_MS = 2000;
-
-function connectReader(reader, attempt = 0) {
+function connectReader(reader) {
   const { scanner } = reader.driver;
   const seq = ++reader.connectSeq;
-  // ผูกตัวรับ error ของ SDK ก่อน connect — error ระหว่าง connect (เช่น โมดูลเปิดไม่ได้เพราะ process อื่นจับอยู่)
-  // จะได้ไม่หายเงียบ (เดิมผูกหลัง connect สำเร็จแล้วเท่านั้น)
-  installDispatchers(reader);
-  reader.lastNativeError = null;
   setReaderStatus(reader, 'connecting');
-
-  const fail = (reason) => {
-    const detail = reason || reader.lastNativeError;
-    logEvent('error', 'rfid', `เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ${detail ? `: ${detail}` : ''}`, {
-      deviceId: reader.deviceId,
-      attempt: attempt + 1,
-    });
-    if (attempt === 0) {
-      setTimeout(() => {
-        if (seq !== reader.connectSeq || reader.refs === 0) return;
-        connectReader(reader, 1);
-      }, CONNECT_RETRY_DELAY_MS);
-      return;
-    }
-    setReaderStatus(reader, 'error', `เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ${detail ? ` (${detail})` : ''}`);
-  };
-
   scanner
     .connect()
     .then((ok) => {
       if (seq !== reader.connectSeq) return;
       if (!ok) {
-        fail();
+        setReaderStatus(reader, 'error', 'เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ');
         return;
       }
       setReaderStatus(reader, 'connected');
@@ -133,7 +97,6 @@ function connectReader(reader, attempt = 0) {
           if (seq !== reader.connectSeq) return;
           try {
             scanner.setAntennaPower(String(power));
-            logEvent('info', 'rfid', `ต่อเครื่องอ่าน RFID แล้ว ตั้งกำลังส่ง ${power} dBm`, { deviceId: reader.deviceId, power });
           } catch {
             // เพิกเฉย — เครื่องที่ไม่ใช่ handheld ตัวจริงอาจ throw จาก native lib
           }
@@ -142,7 +105,7 @@ function connectReader(reader, attempt = 0) {
     })
     .catch((err) => {
       if (seq !== reader.connectSeq) return;
-      fail(err?.message);
+      setReaderStatus(reader, 'error', err?.message || 'เชื่อมต่อเครื่องอ่าน RFID ไม่สำเร็จ');
     });
 }
 
