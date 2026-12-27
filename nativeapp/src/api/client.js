@@ -1,5 +1,12 @@
 import axios from 'axios';
 
+import {
+  logEvent,
+  notifyServerReachable,
+  setLogContext,
+  trackRequestEnd,
+  trackRequestStart,
+} from '../diagnostics/clientLog';
 import { endpoints } from './endpoints';
 import { clearTokens, getRefreshToken, setTokens, setSessionExpiresAt } from './tokenStore';
 
@@ -15,6 +22,10 @@ export const DEFAULT_TIMEOUT_MS = 60_000;
 export const AUTH_TIMEOUT_MS = 15_000;
 
 const NETWORK_RETRY_DELAYS_MS = [1500, 3000];
+// request ที่สำเร็จแต่ใช้เวลานานกว่านี้ จดลง log ปัญหา (src/diagnostics/clientLog.js)
+const SLOW_REQUEST_MS = 5000;
+let requestSeq = 0;
+const requestLogMeta = new Map(); // id -> { startedAt, items }
 
 export const apiClient = axios.create({ baseURL, timeout: DEFAULT_TIMEOUT_MS });
 // Server uses this to gate certain actions behind approval when they originate from the
@@ -38,6 +49,7 @@ export function clearAuthHeader() {
 let hospitalScopeId = null;
 export function setHospitalScope(hospitalId) {
   hospitalScopeId = hospitalId || null;
+  setLogContext({ hospitalId: hospitalScopeId });
 }
 export function getHospitalScope() {
   return hospitalScopeId;
@@ -48,8 +60,85 @@ apiClient.interceptors.request.use((config) => {
   if (hospitalScopeId != null && config.params?.hospitalId == null) {
     config.params = { ...config.params, hospitalId: hospitalScopeId };
   }
+  // ข้อมูลไว้จด log ปัญหา — ตั้งครั้งเดียวตอนยิงรอบแรก (รอบลองซ้ำใช้ id เดิม เวลาเลยนับรวมทุกรอบ)
+  // เก็บแค่ id (ตัวเลข) ใน config — axios clone object ใน config ทุกครั้งที่ยิงซ้ำ ถ้าเก็บ object ตรง ๆ
+  // flag "จดแล้ว" จะไม่ถึงกัน ได้ log ซ้ำ / นับแค่ "จำนวนชิ้น" ใน body ห้ามเก็บ body จริง (มี PIN ได้)
+  if (config._logId == null) {
+    const body = config.data && typeof config.data === 'object' ? config.data : null;
+    const id = ++requestSeq;
+    requestLogMeta.set(id, {
+      startedAt: Date.now(),
+      items: Array.isArray(body?.epcCodes) ? body.epcCodes.length : body?.epcCode ? 1 : undefined,
+    });
+    config._logId = id;
+    trackRequestStart(id, (config.method || 'get').toUpperCase(), config.url);
+  }
   return config;
 });
+
+// ---- log ปัญหา (จดอย่างเดียว ไม่เปลี่ยนพฤติกรรมของ request) ------------------------------------
+let clockSkewLogged = false;
+const CLOCK_SKEW_WARN_MS = 2 * 60 * 1000;
+
+// นาฬิกาเครื่องเพี้ยนจาก server มาก ทำให้ตัวนับเซสชันเด้งออกผิดเวลาได้ — จดไว้ให้รู้ (ครั้งเดียวต่อการเปิดแอป)
+function checkClockSkew(response) {
+  if (clockSkewLogged) return;
+  const serverMs = Date.parse(response?.headers?.date);
+  if (!Number.isFinite(serverMs)) return;
+  const offsetMs = serverMs - Date.now();
+  if (Math.abs(offsetMs) > CLOCK_SKEW_WARN_MS) {
+    clockSkewLogged = true;
+    logEvent('warn', 'app', `นาฬิกาเครื่องเพี้ยนจาก server ${Math.round(offsetMs / 60000)} นาที`, {
+      offsetSec: Math.round(offsetMs / 1000),
+    });
+  }
+}
+
+function finishRequestLog(config, { error, finalError } = {}) {
+  try {
+    const id = config?._logId;
+    const meta = requestLogMeta.get(id);
+    if (!meta) return; // จดไปแล้ว (เช่น รอบลองซ้ำจดผลไปก่อน)
+    requestLogMeta.delete(id);
+    trackRequestEnd(id);
+    const ms = Date.now() - meta.startedAt;
+    const method = (config.method || 'get').toUpperCase();
+    const path = config.url;
+
+    if (!error) {
+      notifyServerReachable();
+      if (ms >= SLOW_REQUEST_MS) {
+        logEvent('warn', 'api_slow', `${method} ${path} ช้า ${(ms / 1000).toFixed(1)} วิ`, {
+          method,
+          path,
+          ms,
+          items: meta.items,
+        });
+      }
+      return;
+    }
+
+    const status = error.response?.status;
+    if (status) notifyServerReachable(); // server ตอบกลับมา (แม้เป็น error) = เน็ตยังถึง server
+    const data = {
+      method,
+      path,
+      status: status ?? null,
+      code: finalError?.error ?? error.code ?? null,
+      message: finalError?.message ?? error.message ?? null,
+      axiosCode: error.code ?? null,
+      ms,
+      timeoutMs: config.timeout,
+      retries: config._networkRetry ?? 0,
+      items: meta.items,
+    };
+    const serious = !status || status >= 500 || status === 429 || status === 408;
+    const label = status ? `${status}` : data.code;
+    logEvent(serious ? 'error' : 'info', serious ? 'api_error' : 'api_reject', `${method} ${path} → ${label}`, data);
+  } catch {
+    // จด log พังต้องไม่ทำให้ request พัง
+  }
+}
 
 // AuthContext registers this so the interceptor can hand control back to it
 // (clear session state, route to login) when a refresh ultimately fails —
@@ -80,8 +169,27 @@ function resolvePendingQueue(error, accessToken) {
 }
 
 apiClient.interceptors.response.use(
-  (response) => response,
+  (response) => {
+    try {
+      checkClockSkew(response);
+    } catch {
+      // เพิกเฉย
+    }
+    finishRequestLog(response.config);
+    return response;
+  },
   async (error) => {
+    try {
+      return await handleResponseError(error);
+    } catch (finalError) {
+      finishRequestLog(error.config, { error, finalError });
+      throw finalError;
+    }
+  }
+);
+
+// เนื้อในเหมือนเดิมทุกอย่าง (ย้ายออกมาเป็นฟังก์ชันเพื่อให้จด log ผลสุดท้ายได้ที่เดียว)
+async function handleResponseError(error) {
     const originalRequest = error.config;
     const isAuthFlowEndpoint =
       originalRequest?.url === endpoints.auth.signIn ||
@@ -121,6 +229,10 @@ apiClient.interceptors.response.use(
         return apiClient(originalRequest);
       } catch (refreshError) {
         resolvePendingQueue(refreshError, null);
+        logEvent('warn', 'auth', 'ต่ออายุเซสชันไม่ผ่าน — ออกจากระบบ', {
+          code: refreshError?.error ?? null,
+          message: refreshError?.message ?? null,
+        });
         await clearTokens();
         clearAuthHeader();
         onSessionExpired();
@@ -160,5 +272,4 @@ apiClient.interceptors.response.use(
     }
 
     return Promise.reject(error.response.data || 'Something went wrong!');
-  }
-);
+}

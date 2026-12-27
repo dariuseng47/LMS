@@ -7,6 +7,7 @@ import { brand, surface } from '../theme/colors';
 import { radius } from '../theme/theme';
 import { type } from '../theme/typography';
 import { getSessionExpiresAt } from '../api/tokenStore';
+import { logEvent } from '../diagnostics/clientLog';
 
 // เพดานอายุเซสชันรวม 8 ชม. คำนวณและบังคับจริงฝั่ง server เสมอ (ดู
 // server/src/controllers/auth.controller.js#sessionExpiresAtOf + middleware/authenticate.js)
@@ -51,6 +52,7 @@ export function SessionTimeoutModal({ onForceLogout }) {
       const remaining = new Date(expiresAtRaw).getTime() - Date.now();
 
       if (remaining <= 0) {
+        logEvent('info', 'auth', 'ครบเวลาเซสชัน — ออกจากระบบอัตโนมัติ', { expiresAt: expiresAtRaw });
         handleForceLogout();
         return;
       }

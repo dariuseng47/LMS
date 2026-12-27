@@ -82,6 +82,14 @@ export default function AccountScreen() {
         </AppCard>
       </Pressable>
 
+      <Pressable onPress={() => router.push('/diagnostics')}>
+        <AppCard style={styles.settingsRow}>
+          <MaterialCommunityIcons name="clipboard-pulse-outline" size={20} color={brand.grey[500]} />
+          <Text style={[type.body1, styles.settingsRowLabel]}>ประวัติปัญหา (log ของเครื่อง)</Text>
+          <MaterialCommunityIcons name="chevron-right" size={20} color={brand.grey[400]} />
+        </AppCard>
+      </Pressable>
+
       <AppButton
         variant="outlined"
         onPress={handleSignOut}
