@@ -272,5 +272,17 @@ async function handleResponseError(error) {
       });
     }
 
+    // 502/503/504 จาก nginx หน้า server (Apache/Node กำลัง restart) — ตัวเนื้อหาเป็นหน้า HTML ไม่ใช่ JSON ของเรา
+    // ถือเป็น "ต่อ server ไม่ได้" เหมือนเน็ตหลุด: ตัวตรวจแท็กจะเก็บแท็กไว้ลองใหม่เอง ไม่ทิ้ง
+    // (log 27 ธ.ค. 13:51:58–13:52:39 nginx ต่อ upstream ไม่ได้ ~40 วิ) — 502 ที่ server เราตอบเองเป็น JSON ไม่เข้าเงื่อนไขนี้
+    const isGatewayError =
+      [502, 503, 504].includes(error.response.status) && !error.response.data?.error;
+    if (isGatewayError) {
+      return Promise.reject({
+        error: 'NETWORK_ERROR',
+        message: 'เซิร์ฟเวอร์กำลังเริ่มใหม่ กรุณารอสักครู่แล้วลองใหม่',
+      });
+    }
+
     return Promise.reject(error.response.data || 'Something went wrong!');
 }
