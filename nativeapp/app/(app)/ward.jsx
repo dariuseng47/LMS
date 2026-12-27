@@ -7,7 +7,6 @@ import { Menu, Modal, Portal, TextInput } from 'react-native-paper';
 import { fetchCabinets } from '../../src/api/cabinets.api';
 import {
   cabinetAuditScan,
-  lookupFabricByEpcs,
   wardIssueScan,
   wardReceiveScan,
 } from '../../src/api/operations.api';
@@ -21,6 +20,7 @@ import {
   SpecialParTag,
 } from '../../src/components/ParFillProgress';
 import { ScannedTagChip } from '../../src/components/ScannedTagChip';
+import { loadFabricInfos } from '../../src/api/fabricInfoBatch';
 import { ScannerInput } from '../../src/components/ScannerInput';
 import { ScreenContainer } from '../../src/components/ScreenContainer';
 import { StatusChip } from '../../src/components/StatusChip';
@@ -124,7 +124,9 @@ export default function WardScreen() {
     const batches = [];
     for (let i = 0; i < missing.length; i += 500) batches.push(missing.slice(i, i + 500));
     batches.forEach((batch) => {
-      lookupFabricByEpcs(batch)
+      // loadFabricInfos รวมกับแท็กอื่นที่กำลังรอ (รวมป้ายแท็กบนจอ) เป็น request เดียว — เดิม lookup ทีละชิ้น
+      // ทุกครั้งที่สแกนได้แท็กใหม่ ยิงพร้อมกันเป็นสิบ ๆ request ต่อคิวกันจนจอค้าง (ดู api/fabricInfoBatch.js)
+      loadFabricInfos(batch)
         .then(({ items = [], notFound = [] }) => {
           const next = {};
           items.forEach((item) => {

@@ -2,7 +2,7 @@ import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { fetchFabricItemByEpc } from '../api/fabric.api';
+import { loadFabricInfo } from '../api/fabricInfoBatch';
 import { alpha, brand, sage } from '../theme/colors';
 import { radius } from '../theme/theme';
 import { type } from '../theme/typography';
@@ -16,7 +16,9 @@ function shortEpc(epc) {
 const STEP_SKIPPED_STATUSES = new Set(['HOLD', 'DECOMMISSIONED', 'PENDING_DECOMMISSION']);
 
 // แสดง EPC แค่ 6 ตัวท้ายทันทีที่สแกนติด (เร็ว ไม่ต้องรอ query) ส่วนชนิดผ้า+สถานะ lazy-load ตามมาทีหลัง
-// จาก GET /fabric-items/:epc ทีละแท็ก — เพื่อความไว โชว์สีปกติไปก่อน แล้วค่อยสลับเป็นแดงทีหลังถ้าข้ามขั้นตอนจริง
+// ผ่าน loadFabricInfo ซึ่งรวมทุกแท็กบนจอเป็น request เดียว (เดิม GET /fabric-items/:epc ทีละแท็ก — สแกน
+// กองใหญ่ทีเดียวยิงเป็นร้อย request ต่อคิวกันจนจอค้าง ดู api/fabricInfoBatch.js) — โชว์สีปกติไปก่อน
+// แล้วค่อยสลับเป็นแดงทีหลังถ้าข้ามขั้นตอนจริง
 export function ScannedTagChip({ epc, onRemove }) {
   const [categoryName, setCategoryName] = useState(null);
   const [status, setStatus] = useState(null);
@@ -27,11 +29,16 @@ export function ScannedTagChip({ epc, onRemove }) {
     let cancelled = false;
     setLoading(true);
     setFailed(false);
-    fetchFabricItemByEpc(epc)
-      .then((data) => {
+    loadFabricInfo(epc)
+      .then((item) => {
         if (cancelled) return;
-        setCategoryName(data?.fabricItem?.category_name ?? null);
-        setStatus(data?.fabricItem?.status ?? null);
+        if (!item) {
+          // ไม่พบผ้านี้ในระบบ — แสดงแบบเดียวกับเดิม (GET เดิมได้ 404 → "?")
+          setFailed(true);
+          return;
+        }
+        setCategoryName(item.categoryName ?? null);
+        setStatus(item.status ?? null);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
