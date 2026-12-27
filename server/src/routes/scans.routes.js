@@ -13,6 +13,7 @@ import {
   wardReceiveSchema,
   bundleCheckSchema,
   wardIssueBatchSchema,
+  wardIssueRoundBatchSchema,
   wardReceiveBatchSchema,
   cabinetAuditSchema,
   statusChangeSchema,
@@ -51,6 +52,13 @@ router.post(
   wardEdit,
   validateRequest(wardIssueBatchSchema),
   wardScanController.wardIssueBatch
+);
+// แอป handheld — จ่ายผ้าทั้งกองของรอบเดียว ส่งซ้ำได้ไม่บันทึกซ้ำ
+router.post(
+  '/ward-issue-round-batch',
+  wardEdit,
+  validateRequest(wardIssueRoundBatchSchema),
+  wardScanController.wardIssueRoundBatch
 );
 router.post(
   '/ward-receive-batch',

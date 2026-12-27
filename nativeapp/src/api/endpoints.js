@@ -57,6 +57,7 @@ export const endpoints = {
   },
   operations: {
     wardIssue: '/scans/ward-issue',
+    wardIssueRoundBatch: '/scans/ward-issue-round-batch',
     wardReceive: '/scans/ward-receive',
     cabinetAudit: '/scans/cabinet-audit',
     statusChange: '/scans/status-change',

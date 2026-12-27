@@ -10,6 +10,7 @@ import {
   wardIssueScan,
   wardReceiveScan,
 } from '../../src/api/operations.api';
+import { issueWardRound } from '../../src/api/wardIssueRound';
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
 import {
@@ -67,10 +68,11 @@ export default function WardScreen() {
   const [recent, setRecent] = useState([]);
 
   // ขั้นที่ 2 (หยิบผ้าจากรถเข้าตู้) รอสแกนผ่าน handheld เหมือนขั้นตรวจนับ — สะสมรายการไว้ก่อน
-  // แล้วค่อยยิง ward-issue ทีละชิ้นตอนกดยืนยัน (endpoint รับทีละ epc) ดู handleIssueConfirm
+  // แล้วค่อยส่งทั้งกองทีเดียวตอนกดยืนยัน ดู handleIssueConfirm
   const [issueEpcCodes, setIssueEpcCodes] = useState([]);
   const [issueBulkEpc, setIssueBulkEpc] = useState('');
   const [issueManualVisible, setIssueManualVisible] = useState(false);
+  const [issueRetrying, setIssueRetrying] = useState(false); // เน็ตสะดุด กำลังส่งซ้ำให้เอง
 
   // เทียบ Par ระหว่างเติม (ขั้นที่ 2): ชนิดผ้าของแต่ละ EPC (lookup เป็นก้อน), ยอดที่จ่ายสำเร็จแล้วในรอบนี้
   // ต่อชนิดผ้า, EPC ที่สแกนเจอตอนตรวจนับ (อยู่ในตู้แล้ว — ข้าม ไม่นับเป็นของเติม กันเครื่องอ่านกวาดโดน
@@ -86,6 +88,9 @@ export default function WardScreen() {
   const lookupInFlight = useRef(new Set());
   // กันกดยืนยันซ้ำ (แตะปุ่มในกล่องยืนยันสองครั้งระหว่าง animation ปิด) → ยิง ward-issue ซ้ำชุดเดิม
   const issueSubmittingRef = useRef(false);
+  // รอบล่าสุดบนจอ — เปลี่ยนตู้ระหว่างรอผลส่ง ผลของตู้เดิมต้องไม่มาลงยอดของตู้ใหม่
+  const currentRoundRef = useRef(null);
+  currentRoundRef.current = auditResult?.roundId ?? null;
   const auditSubmittingRef = useRef(false);
   const { height: windowHeight } = useWindowDimensions();
 
@@ -316,65 +321,77 @@ export default function WardScreen() {
     submitIssue();
   };
 
-  // ยิง ward-issue ทีละชิ้น (endpoint รับทีละ epc) — เก็บที่ล้มเหลวไว้ในลิสต์ให้ลองใหม่ได้
+  // ส่งทั้งกองใน request เดียว (ดู api/wardIssueRound.js) — ที่จ่ายไม่ได้/ยังไม่รู้ผล เก็บไว้ในลิสต์ให้ลองใหม่ได้
   const submitIssue = async () => {
     setOverParConfirmVisible(false);
     if (issueSubmittingRef.current) return;
     issueSubmittingRef.current = true;
     const codes = issueEpcCodes;
+    const roundId = auditResult?.roundId ?? null;
     setSubmitting(true);
     setFeedback(null);
-    const succeeded = [];
-    const succeededCodes = new Set();
-    const failed = [];
-    for (const code of codes) {
-      try {
-        // eslint-disable-next-line no-await-in-loop
-        const result = await wardIssueScan({ epcCode: code, cabinetId, roundId: auditResult?.roundId });
-        succeeded.push(result);
-        succeededCodes.add(code);
-        setRecent((prev) => [{ ...result, mode: 'issue', at: Date.now() }, ...prev].slice(0, 10));
-      } catch (err) {
-        failed.push({ code, message: err?.message || 'จ่ายไม่สำเร็จ' });
-      }
-    }
+    setIssueRetrying(false);
+    const { issued, alreadyInCabinet, rejected, specialCategoryIds, error } = await issueWardRound({
+      cabinetId,
+      roundId,
+      codes,
+      onRetry: () => setIssueRetrying(true),
+    });
     setSubmitting(false);
+    setIssueRetrying(false);
     issueSubmittingRef.current = false;
-    setIssuedByCategory((prev) => {
+
+    const at = Date.now();
+    setRecent((prev) =>
+      [
+        ...issued.slice(-10).reverse().map((r) => ({ epcCode: r.epcCode, status: 'WARD_CABINET', mode: 'issue', at })),
+        ...prev,
+      ].slice(0, 10)
+    );
+    if (currentRoundRef.current !== roundId) return;
+    // ประเภท/โอนข้ามตู้ ใช้ของ server ก่อน (server รุ่นก่อนไม่ส่งมา → ใช้ผล lookup ตอนสแกน)
+    const countByCategory = (rows) => (prev) => {
       const next = { ...prev };
-      succeeded.forEach((result) => {
-        const categoryId = issueInfoByEpc[result.epcCode]?.categoryId;
+      rows.forEach((r) => {
+        const categoryId = r.fabricCategoryId ?? issueInfoByEpc[r.epcCode]?.categoryId;
         if (categoryId != null) next[categoryId] = (next[categoryId] || 0) + 1;
       });
       return next;
-    });
-    setIssuedFreshByCategory((prev) => {
-      const next = { ...prev };
-      succeeded.forEach((result) => {
-        const info = issueInfoByEpc[result.epcCode];
-        if (info?.categoryId != null && !isTransferInfo(info, cabinetId)) {
-          next[info.categoryId] = (next[info.categoryId] || 0) + 1;
-        }
-      });
-      return next;
-    });
-    // เอาออกเฉพาะที่จ่ายสำเร็จ — เก็บตัวที่ล้มเหลว + ผ้าที่สแกนเพิ่มระหว่างกำลังจ่ายไว้ (เดิมทับด้วย failed ทำให้หาย)
-    setIssueEpcCodes((prev) => prev.filter((c) => !succeededCodes.has(c)));
-    // ประเภทที่ server ตั้ง Par พิเศษให้ใหม่ในครั้งนี้ (ward-issue คืน specialPar.created)
-    const specialCreated = new Set(
-      succeeded
-        .filter((r) => r.specialPar?.created)
-        .map((r) => issueInfoByEpc[r.epcCode]?.categoryName)
-        .filter(Boolean)
+    };
+    setIssuedByCategory(countByCategory(issued));
+    setIssuedFreshByCategory(
+      countByCategory(issued.filter((r) => !(r.isTransfer ?? isTransferInfo(issueInfoByEpc[r.epcCode], cabinetId))))
     );
+    // เอาออกเฉพาะที่อยู่ในตู้แล้ว — เก็บตัวที่จ่ายไม่ได้ + ผ้าที่สแกนเพิ่มระหว่างกำลังจ่ายไว้
+    // และจำว่าอยู่ในตู้แล้ว: เครื่องอ่านกวาดโดนซ้ำหน้าตู้จะถูกข้าม ไม่กลับเข้ารายการ/นับซ้ำ
+    const doneCodes = new Set([...issued.map((r) => r.epcCode), ...alreadyInCabinet]);
+    setIssueEpcCodes((prev) => prev.filter((c) => !doneCodes.has(c)));
+    setAuditedCodes((prev) => new Set([...prev, ...doneCodes]));
+
+    if (error) {
+      const done = issued.length > 0 ? `สำเร็จ ${issued.length} ชิ้น · ` : '';
+      setFeedback({
+        type: 'error',
+        message: error.unknown
+          ? `${done}เน็ตมีปัญหา ยังไม่ทราบผลของรายการที่เหลือ — กดยืนยันอีกครั้งได้เลย ระบบไม่บันทึกซ้ำ`
+          : `${done}${error.message}`,
+      });
+      return;
+    }
+    // ประเภทที่ server ตั้ง Par พิเศษให้ใหม่ในครั้งนี้
+    const nameByCategory = new Map(
+      Object.values(issueInfoByEpc).map((info) => [Number(info?.categoryId), info?.categoryName])
+    );
+    const specialNames = [...new Set(specialCategoryIds.map((id) => nameByCategory.get(id)).filter(Boolean))];
     const specialNote =
-      specialCreated.size > 0 ? ` · เพิ่มพิเศษ (ตั้ง Par อัตโนมัติ): ${[...specialCreated].join(', ')}` : '';
+      specialNames.length > 0 ? ` · เพิ่มพิเศษ (ตั้ง Par อัตโนมัติ): ${specialNames.join(', ')}` : '';
+    const inCabinetNote = alreadyInCabinet.length > 0 ? ` · อยู่ในตู้แล้ว ${alreadyInCabinet.length} ชิ้น` : '';
     setFeedback(
-      failed.length === 0
-        ? { type: 'success', message: `จ่ายผ้าเข้าตู้สำเร็จ ${succeeded.length} ชิ้น${specialNote}` }
+      rejected.length === 0
+        ? { type: 'success', message: `จ่ายผ้าเข้าตู้สำเร็จ ${issued.length} ชิ้น${inCabinetNote}${specialNote}` }
         : {
             type: 'error',
-            message: `สำเร็จ ${succeeded.length} ชิ้น · ไม่สำเร็จ ${failed.length} ชิ้น (${failed[0].message})`,
+            message: `สำเร็จ ${issued.length} ชิ้น${inCabinetNote} · ไม่สำเร็จ ${rejected.length} ชิ้น (${rejected[0].message})`,
           }
     );
   };
@@ -790,6 +807,12 @@ export default function WardScreen() {
               )}
 
               {feedbackBlock}
+
+              {submitting && issueRetrying ? (
+                <Text style={[type.body2, styles.sectionLabel]}>
+                  เน็ตช้า กำลังส่งซ้ำให้เอง — รอสักครู่ ไม่ต้องกดใหม่
+                </Text>
+              ) : null}
 
               <AppButton
                 variant="filled"

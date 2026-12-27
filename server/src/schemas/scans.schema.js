@@ -27,6 +27,15 @@ export const wardIssueBatchSchema = z.object({
   }),
 });
 
+// แอป handheld ยืนยันจ่ายผ้าทั้งกอง — ผูกรอบตรวจนับตู้เสมอ (ดู wardScan.controller.js#wardIssueRoundBatch)
+export const wardIssueRoundBatchSchema = z.object({
+  body: z.object({
+    cabinetId: z.coerce.number().int().positive(),
+    roundId: z.coerce.number().int().positive(),
+    epcCodes: z.array(z.string().min(1).max(64)).min(1).max(500),
+  }),
+});
+
 // hospitalId ต้องอยู่ใน schema — ดูคอมเมนต์ listWardIssueRoundsSchema
 export const wardReceiveBatchSchema = z.object({
   query: z.object({

@@ -6,6 +6,15 @@ export async function wardIssueScan(payload) {
   return data;
 }
 
+// จ่ายผ้าทั้งกองของรอบเดียว — server กันบันทึกซ้ำให้ ส่งซ้ำได้ (ใช้ผ่าน api/wardIssueRound.js)
+export async function wardIssueRoundBatchScan(payload, { timeout } = {}) {
+  const { data } = await apiClient.post(endpoints.operations.wardIssueRoundBatch, payload, {
+    retryOnNetworkError: true,
+    timeout,
+  });
+  return data;
+}
+
 export async function wardReceiveScan(payload) {
   const { data } = await apiClient.post(endpoints.operations.wardReceive, payload);
   return data;
