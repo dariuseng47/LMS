@@ -93,7 +93,7 @@ export default function DiagnosticsScreen() {
         </Text>
         <View style={styles.actions}>
           <AppButton variant="filled" onPress={handleSend} loading={sending} disabled={sending} style={styles.actionBtn}>
-            ส่งขึ้น server ตอนนี้
+            ส่งตอนนี้
           </AppButton>
           <AppButton variant="outlined" onPress={handleClear} style={styles.actionBtn}>
             ล้าง
