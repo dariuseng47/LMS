@@ -63,9 +63,6 @@ public class RNRfidSeuicModule extends ReactContextBaseJavaModule implements Lif
     private IKeyEventCallback keyCallback = null;
 
     private volatile boolean connected = false;
-    // ค่า power ล่าสุดที่ JS สั่ง — ใช้ตั้งกลับตอนแอปกลับมา foreground (UHFService เป็น service กลางของเครื่อง
-    // แอป UHF ในตัวเครื่อง/แอปอื่นแก้ค่าทับได้ระหว่างเราอยู่เบื้องหลัง)
-    private volatile int lastPowerDbm = DEFAULT_POWER_DBM;
     private final Set<String> seen = new HashSet<>();
 
     public RNRfidSeuicModule(ReactApplicationContext context) {
@@ -109,28 +106,6 @@ public class RNRfidSeuicModule extends ReactContextBaseJavaModule implements Lif
                 emitError(t);
             }
         }
-        // ตั้งค่าเครื่องอ่านกลับเป็นของเรา — ระหว่างพักหน้าจอ/สลับแอป ค่า power/session อาจถูกแอปอื่นแก้
-        // หรือโมดูลรีเซ็ตตัวเองหลังเครื่องหลับ (อาการ "สแกนได้ไม่ไกลเหมือนเดิม" หลังเปิดหน้าจอกลับมา)
-        if (connected) {
-            executor.execute(this::applyReaderSettings);
-        }
-    }
-
-    // region / power / session / profile / target — ตั้งตอน connect และทุกครั้งที่กลับมา foreground
-    private void applyReaderSettings() {
-        if (uhf == null) return;
-        try {
-            uhf.setRegion(REGION_THAILAND);
-            uhf.setPower(lastPowerDbm);
-            uhf.setParameters(UHFService.PARAMETER_INVENTORY_SESSION, SESSION_S2);
-            uhf.setParameters(UHFService.PARAMETER_LINK_PROFILE, PROFILE_P1);
-            uhf.setParameters(UHFService.PARAMETER_INVENTORY_SESSION_TARGET, TARGET_A);
-            uhf.setParameters(UHFService.PARAMETER_CLEAR_EPCLIST_WHEN_START_INVENTORY, 1);
-            uhf.setParameters(UHFService.PARAMETER_HIDE_PC, 1);
-        } catch (Throwable t) {
-            // ตั้งพารามิเตอร์ไม่ผ่านไม่ถือว่า connect ล้ม — โมดูลเปิดได้แล้ว
-            emitError(t);
-        }
     }
 
     @Override
@@ -162,7 +137,18 @@ public class RNRfidSeuicModule extends ReactContextBaseJavaModule implements Lif
                 uhf = UHFService.getInstance();
                 ok = uhf.open();
                 if (ok) {
-                    applyReaderSettings();
+                    try {
+                        uhf.setRegion(REGION_THAILAND);
+                        uhf.setPower(DEFAULT_POWER_DBM);
+                        uhf.setParameters(UHFService.PARAMETER_INVENTORY_SESSION, SESSION_S2);
+                        uhf.setParameters(UHFService.PARAMETER_LINK_PROFILE, PROFILE_P1);
+                        uhf.setParameters(UHFService.PARAMETER_INVENTORY_SESSION_TARGET, TARGET_A);
+                        uhf.setParameters(UHFService.PARAMETER_CLEAR_EPCLIST_WHEN_START_INVENTORY, 1);
+                        uhf.setParameters(UHFService.PARAMETER_HIDE_PC, 1);
+                    } catch (Throwable t) {
+                        // ตั้งพารามิเตอร์ไม่ผ่านไม่ถือว่า connect ล้ม — โมดูลเปิดได้แล้ว
+                        emitError(t);
+                    }
 
                     if (readListener == null) {
                         readListener = new IReadTagsListener() {
@@ -285,9 +271,7 @@ public class RNRfidSeuicModule extends ReactContextBaseJavaModule implements Lif
     public void setAntennaPower(final String level) {
         executor.execute(() -> {
             try {
-                int dbm = Integer.parseInt(level);
-                lastPowerDbm = dbm;
-                if (uhf != null) uhf.setPower(dbm);
+                if (uhf != null) uhf.setPower(Integer.parseInt(level));
             } catch (Throwable t) {
                 emitError(t);
             }
