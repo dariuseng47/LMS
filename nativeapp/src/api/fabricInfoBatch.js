@@ -1,4 +1,4 @@
-import { peekFreshFabricItem, rememberFabricLookup } from '../rfid/registeredTagFilter';
+import { peekCachedFabricItem, peekFreshFabricItem, rememberFabricLookup } from '../rfid/registeredTagFilter';
 import { lookupFabricByEpcs } from './operations.api';
 
 // รวมการถามข้อมูลผ้า (ประเภท/สถานะ) ของหลายแท็กเป็น request เดียว — POST /tracking/lookup
@@ -40,7 +40,12 @@ async function flush() {
     const byEpc = new Map(items.map((item) => [item.epcCode, item]));
     batch.forEach(([code, waiters]) => waiters.forEach((w) => w.resolve(byEpc.get(code) ?? null)));
   } catch (err) {
-    batch.forEach(([, waiters]) => waiters.forEach((w) => w.reject(err)));
+    // ถามสดไม่ได้ (เน็ตหลุด) แต่เพิ่งเคยได้ข้อมูลชิ้นนี้ — ใช้ของเดิม ดีกว่าขึ้น "?" แล้วยอดเทียบ Par ขาดไป
+    // (server ตรวจสถานะจริงซ้ำตอนกดยืนยันอยู่แล้ว)
+    batch.forEach(([code, waiters]) => {
+      const cached = peekCachedFabricItem(code);
+      waiters.forEach((w) => (cached ? w.resolve(cached) : w.reject(err)));
+    });
   } finally {
     inFlight = false;
     if (waiting.size > 0) schedule(0);

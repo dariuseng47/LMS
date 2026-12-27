@@ -13,6 +13,8 @@ const LOOKUP_BATCH = 200; // server รับสูงสุด 500 ต่อ re
 const FLUSH_DELAY_MS = 120;
 const POSITIVE_TTL_MS = 5 * 60 * 1000;
 const NEGATIVE_TTL_MS = 15 * 1000;
+const NETWORK_RETRY_DELAY_MS = 3000;
+const NETWORK_ERRORS = new Set(['TIMEOUT', 'NETWORK_ERROR']);
 const MAX_CACHE_SIZE = 20000;
 
 const cache = new Map(); // `${scope}|${epc}` -> { registered: boolean, item?, expiresAt }
@@ -74,7 +76,9 @@ export function clearRegisteredTagCache() {
 //  onRegistered(epc, item?) — item (ข้อมูลผ้าจาก lookup) แนบมาเฉพาะตอนเพิ่งถาม server สด ๆ
 //                             ถ้ามาจาก cache จะไม่มี (สถานะ/ตำแหน่งอาจเก่าแล้ว)
 //  onBusyChange(bool)       — มีแท็กรอตรวจกับ server อยู่หรือไม่
-//  onError(message | '')    — ถามไม่สำเร็จ (เน็ตหลุด ฯลฯ) แท็กชุดนั้นจะไม่ขึ้นจอ ต้องเหนี่ยวไกสแกนใหม่
+//  onError(message | '')    — ถามไม่สำเร็จ
+//      เน็ตหลุด/ช้าเกิน: เก็บแท็กไว้ในคิวแล้วถามใหม่เองจนกว่าจะได้ (ยัง busy อยู่) — ไม่ต้องสแกนซ้ำ
+//      server ปฏิเสธ (4xx/5xx): แท็กชุดนั้นไม่ขึ้นจอ ต้องเหนี่ยวไกสแกนใหม่
 export function createRegisteredTagFilter({ onRegistered, onBusyChange, onError }) {
   let disposed = false;
   let queue = [];
@@ -100,6 +104,7 @@ export function createRegisteredTagFilter({ onRegistered, onBusyChange, onError 
 
     const batch = queue.splice(0, LOOKUP_BATCH);
     inFlight = true;
+    let nextDelay = 0;
     try {
       const { items = [] } = await lookupFabricByEpcs(batch);
       const byEpc = new Map(items.map((item) => [item.epcCode, item]));
@@ -111,13 +116,18 @@ export function createRegisteredTagFilter({ onRegistered, onBusyChange, onError 
       });
       if (!disposed) onError?.('');
     } catch (err) {
-      batch.forEach((epc) => pending.delete(epc));
+      if (NETWORK_ERRORS.has(err?.error)) {
+        if (!disposed) queue = [...batch, ...queue];
+        nextDelay = NETWORK_RETRY_DELAY_MS;
+      } else {
+        batch.forEach((epc) => pending.delete(epc));
+      }
       if (!disposed) onError?.(err?.message || 'ตรวจสอบแท็กกับระบบไม่สำเร็จ');
     } finally {
       inFlight = false;
     }
 
-    if (queue.length > 0) scheduleFlush(0);
+    if (queue.length > 0) scheduleFlush(nextDelay);
     else setBusy(false);
   }
 

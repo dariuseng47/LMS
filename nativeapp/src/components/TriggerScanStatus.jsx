@@ -75,7 +75,9 @@ export function TriggerScanStatus({
 
       {status === 'connected' && verifyError ? (
         <Text style={[type.body2, styles.error]}>
-          ตรวจสอบแท็กกับระบบไม่สำเร็จ ({verifyError}) — เหนี่ยวไกสแกนใหม่อีกครั้ง
+          {verifying
+            ? 'เน็ตมีปัญหา กำลังลองใหม่ให้เอง — แท็กที่สแกนไว้ไม่หาย ไม่ต้องสแกนซ้ำ'
+            : `ตรวจสอบแท็กกับระบบไม่สำเร็จ (${verifyError}) — เหนี่ยวไกสแกนใหม่อีกครั้ง`}
         </Text>
       ) : null}
     </>

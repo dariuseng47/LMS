@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system';
 import { AppState, Platform } from 'react-native';
 
 import { getAccessToken } from '../api/tokenStore';
+import buildInfo from '../update/buildInfo.json';
 
 // บันทึกปัญหาที่เกิดบนเครื่อง handheld — เดิมไม่มีเลย error ขึ้นจอแป๊บเดียวแล้วหาย ปิดแอปก็หายหมด
 // ไล่สาเหตุ "แอปค้าง / login ไม่ได้" ได้แค่จาก log ฝั่ง server ซึ่งไม่เห็น request ที่มาไม่ถึง server
@@ -50,7 +51,9 @@ const randomId = () =>
   `${Date.now().toString(36)}${Math.random().toString(36).slice(2, 10)}`.toUpperCase();
 
 export const deviceInfo = {
-  appVersion: Constants.expoConfig?.version || '-',
+  // ต่อท้ายด้วยเลข build — ทุก APK เป็น 1.0.0 เหมือนกันหมด ดูจาก log ไม่ออกว่าเครื่องอัปเดตแล้วหรือยัง
+  // (server ตัดที่ 20 ตัวอักษร: "1.0.0+202612271327" = 18)
+  appVersion: `${Constants.expoConfig?.version || '-'}${buildInfo.build ? `+${buildInfo.build}` : ''}`,
   os: `${Platform.OS} ${Platform.Version}`,
   brand: Platform.constants?.Brand || '-',
   model: Platform.constants?.Model || '-',

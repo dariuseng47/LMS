@@ -113,6 +113,7 @@ function finishRequestLog(config, { error, finalError } = {}) {
           path,
           ms,
           items: meta.items,
+          retries: config._networkRetry ?? 0,
         });
       }
       return;
