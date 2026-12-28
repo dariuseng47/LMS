@@ -1,8 +1,8 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
-import { useEffect, useState } from 'react';
+import { memo, useEffect, useState } from 'react';
 import { ActivityIndicator, Pressable, StyleSheet, Text, View } from 'react-native';
 
-import { loadFabricInfo } from '../api/fabricInfoBatch';
+import { loadFabricInfo, peekFreshFabricInfo } from '../api/fabricInfoBatch';
 import { alpha, brand, sage } from '../theme/colors';
 import { radius } from '../theme/theme';
 import { type } from '../theme/typography';
@@ -19,38 +19,35 @@ const STEP_SKIPPED_STATUSES = new Set(['HOLD', 'DECOMMISSIONED', 'PENDING_DECOMM
 // ผ่าน loadFabricInfo ซึ่งรวมทุกแท็กบนจอเป็น request เดียว (เดิม GET /fabric-items/:epc ทีละแท็ก — สแกน
 // กองใหญ่ทีเดียวยิงเป็นร้อย request ต่อคิวกันจนจอค้าง ดู api/fabricInfoBatch.js) — โชว์สีปกติไปก่อน
 // แล้วค่อยสลับเป็นแดงทีหลังถ้าข้ามขั้นตอนจริง
-export function ScannedTagChip({ epc, onRemove }) {
-  const [categoryName, setCategoryName] = useState(null);
-  const [status, setStatus] = useState(null);
-  const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+//
+// memo: รายการยาว ๆ แท็กใหม่เข้ามาแล้วไม่ต้องวาดป้ายเดิมซ้ำทุกใบ (ผู้เรียกควรส่ง onRemove ตัวเดิมด้วย useCallback)
+// แท็กที่เพิ่งผ่านตัวกรองมีข้อมูลอยู่แล้ว — ขึ้นชื่อประเภทตั้งแต่วาดครั้งแรก ไม่ต้องหมุนรอก่อน
+export const ScannedTagChip = memo(function ScannedTagChip({ epc, onRemove }) {
+  // { item } = ได้ผลแล้ว (item null = ไม่พบในระบบ/ถามไม่สำเร็จ → "?") | null = กำลังโหลด
+  const [result, setResult] = useState(() => {
+    const item = peekFreshFabricInfo(epc);
+    return item ? { epc, item } : null;
+  });
+  const current = result?.epc === epc ? result : null;
+  const resolved = current !== null;
 
   useEffect(() => {
+    if (resolved) return undefined;
     let cancelled = false;
-    setLoading(true);
-    setFailed(false);
     loadFabricInfo(epc)
+      .catch(() => null)
       .then((item) => {
-        if (cancelled) return;
-        if (!item) {
-          // ไม่พบผ้านี้ในระบบ — แสดงแบบเดียวกับเดิม (GET เดิมได้ 404 → "?")
-          setFailed(true);
-          return;
-        }
-        setCategoryName(item.categoryName ?? null);
-        setStatus(item.status ?? null);
-      })
-      .catch(() => {
-        if (!cancelled) setFailed(true);
-      })
-      .finally(() => {
-        if (!cancelled) setLoading(false);
+        if (!cancelled) setResult({ epc, item: item ?? null });
       });
     return () => {
       cancelled = true;
     };
-  }, [epc]);
+  }, [epc, resolved]);
 
+  const loading = !resolved;
+  const failed = resolved && !current.item;
+  const categoryName = current?.item?.categoryName ?? null;
+  const status = current?.item?.status ?? null;
   const isStepSkipped = !loading && !failed && STEP_SKIPPED_STATUSES.has(status);
 
   return (
@@ -71,7 +68,7 @@ export function ScannedTagChip({ epc, onRemove }) {
       ) : null}
     </View>
   );
-}
+});
 
 const styles = StyleSheet.create({
   chip: {

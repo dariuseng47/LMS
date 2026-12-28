@@ -52,10 +52,15 @@ async function flush() {
   }
 }
 
+// ข้อมูลที่เพิ่งได้มาไม่เกิน FRESH_MS — ใช้ได้ทันทีไม่ต้องรอ (undefined = ต้องถามผ่าน loadFabricInfo)
+export function peekFreshFabricInfo(epc) {
+  return peekFreshFabricItem(epc, FRESH_MS);
+}
+
 // ข้อมูลผ้าของแท็กเดียว — resolve เป็น item จาก lookup (epcCode, status, categoryName, fabricCategoryId,
 // currentLocationType, currentLocationId, …) หรือ null ถ้าไม่พบในระบบ / reject ถ้าถาม server ไม่สำเร็จ
 export function loadFabricInfo(epc) {
-  const fresh = peekFreshFabricItem(epc, FRESH_MS);
+  const fresh = peekFreshFabricInfo(epc);
   if (fresh) return Promise.resolve(fresh);
   return new Promise((resolve, reject) => {
     const list = waiting.get(epc);

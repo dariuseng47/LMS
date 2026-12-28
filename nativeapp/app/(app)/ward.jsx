@@ -1,7 +1,15 @@
 import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
-import { useEffect, useMemo, useRef, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, View, useWindowDimensions } from 'react-native';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  unstable_batchedUpdates,
+  useWindowDimensions,
+} from 'react-native';
 import { Menu, Modal, Portal, TextInput } from 'react-native-paper';
 
 import { fetchCabinets } from '../../src/api/cabinets.api';
@@ -37,6 +45,17 @@ const modes = [
   { key: 'issue', label: 'จ่ายผ้าไปวอร์ด' },
   { key: 'receive', label: 'รับผ้าคืน' },
 ];
+
+// พักแท็กที่ไหลเข้ามาแล้วใส่รายการทีเดียวเป็นก้อน (แบบเดียวกับหน้าค้นหาผ้า/ลงทะเบียน/เปลี่ยนสถานะ)
+// แอปใช้ architecture เดิมของ RN — setState นอก event ของ React ไม่ถูกรวมให้ เดิมสแกน 50 ชิ้น = วาดทั้งหน้า 50 รอบ
+const TAG_FLUSH_MS = 100;
+
+// ต่อท้ายเฉพาะที่ยังไม่มี — ไม่มีของใหม่คืน array เดิม (React ไม่ต้องวาดซ้ำ)
+function appendNew(prev, codes) {
+  const known = new Set(prev);
+  const fresh = [...new Set(codes)].filter((code) => !known.has(code));
+  return fresh.length > 0 ? [...prev, ...fresh] : prev;
+}
 
 function parseEpcCodes(raw) {
   return [...new Set(raw.split(/[\s,]+/).map((s) => s.trim()).filter(Boolean))];
@@ -92,6 +111,9 @@ export default function WardScreen() {
   const currentRoundRef = useRef(null);
   currentRoundRef.current = auditResult?.roundId ?? null;
   const auditSubmittingRef = useRef(false);
+  const incomingTagsRef = useRef([]); // [{ step: 'audit' | 'issue', code }] แท็กที่รอใส่รายการ
+  const tagFlushTimerRef = useRef(null);
+  const flushIncomingRef = useRef(null);
   const { height: windowHeight } = useWindowDimensions();
 
   useEffect(() => {
@@ -100,7 +122,15 @@ export default function WardScreen() {
       .catch(() => {});
   }, []);
 
+  const clearIncomingTags = () => {
+    clearTimeout(tagFlushTimerRef.current);
+    tagFlushTimerRef.current = null;
+    incomingTagsRef.current = [];
+  };
+  useEffect(() => clearIncomingTags, []);
+
   const reset = () => {
+    clearIncomingTags();
     setEpc('');
     setFeedback(null);
     setIssueEpcCodes([]);
@@ -182,10 +212,6 @@ export default function WardScreen() {
     reset();
   };
 
-  const addAuditEpcIfNew = (code) => {
-    setAuditEpcCodes((prev) => (prev.includes(code) ? prev : [...prev, code]));
-  };
-
   const addAuditBulkEpcs = () => {
     const codes = parseEpcCodes(auditBulkEpc);
     if (codes.length === 0) return;
@@ -193,9 +219,9 @@ export default function WardScreen() {
     setAuditBulkEpc('');
   };
 
-  const removeAuditEpc = (code) => {
+  const removeAuditEpc = useCallback((code) => {
     setAuditEpcCodes((prev) => prev.filter((c) => c !== code));
-  };
+  }, []);
 
   // ตรวจนับจริง — codes อาจเป็น [] ได้ (เคสตู้เปล่า เติมผ้าครั้งแรก) ยืนยันผ่าน modal ก่อนแล้วค่อยเข้ามา
   const submitAudit = async (codes) => {
@@ -275,32 +301,51 @@ export default function WardScreen() {
   const markSkipped = (codes) => {
     if (codes.length === 0) return;
     setSkippedInCabinet((prev) => {
+      if (codes.every((c) => prev.has(c))) return prev;
       const next = new Set(prev);
       codes.forEach((c) => next.add(c));
       return next;
     });
   };
 
-  const addIssueEpcIfNew = (code) => {
-    if (auditedCodes.has(code)) {
-      markSkipped([code]);
-      return;
+  const addIssueEpcs = (codes) => {
+    markSkipped(codes.filter((c) => auditedCodes.has(c)));
+    setIssueEpcCodes((prev) => appendNew(prev, codes.filter((c) => !auditedCodes.has(c))));
+  };
+
+  // อ้างผ่าน ref — timer ตั้งไว้จาก render ก่อนหน้า แต่ต้องเห็น auditedCodes ล่าสุด
+  flushIncomingRef.current = () => {
+    const incoming = incomingTagsRef.current;
+    clearIncomingTags();
+    const codesOf = (step) => incoming.filter((t) => t.step === step).map((t) => t.code);
+    const auditCodes = codesOf('audit');
+    const issueCodes = codesOf('issue');
+    unstable_batchedUpdates(() => {
+      // ส่งผลตรวจนับไปแล้ว — ไม่รับแท็กของขั้น 1 เพิ่ม (ไม่ได้นับรวม)
+      if (auditCodes.length > 0 && !auditResult && !auditSubmittingRef.current) {
+        setAuditEpcCodes((prev) => appendNew(prev, auditCodes));
+      }
+      if (issueCodes.length > 0) addIssueEpcs(issueCodes);
+    });
+  };
+
+  const queueTag = (step, code) => {
+    incomingTagsRef.current.push({ step, code });
+    if (!tagFlushTimerRef.current) {
+      tagFlushTimerRef.current = setTimeout(() => flushIncomingRef.current(), TAG_FLUSH_MS);
     }
-    setIssueEpcCodes((prev) => (prev.includes(code) ? prev : [...prev, code]));
   };
 
   const addIssueBulkEpcs = () => {
     const parsed = parseEpcCodes(issueBulkEpc);
     if (parsed.length === 0) return;
-    const codes = parsed.filter((c) => !auditedCodes.has(c));
-    markSkipped(parsed.filter((c) => auditedCodes.has(c)));
-    setIssueEpcCodes((prev) => [...new Set([...prev, ...codes])]);
+    addIssueEpcs(parsed);
     setIssueBulkEpc('');
   };
 
-  const removeIssueEpc = (code) => {
+  const removeIssueEpc = useCallback((code) => {
     setIssueEpcCodes((prev) => prev.filter((c) => c !== code));
-  };
+  }, []);
 
   // กดยืนยันจ่าย — ถ้าหลังเติมจะเกิน Par ชนิดไหน ถามยืนยันก่อน (ไม่บล็อก: บางวอร์ดตั้งใจเติมเผื่อ
   // ส่วนที่เกินถูกเก็บเป็นสถิติให้แอดมินดูในแท็บ "วิเคราะห์ Par" บนเว็บอยู่แล้ว)
@@ -408,9 +453,9 @@ export default function WardScreen() {
     } else if (!auditResult) {
       // กำลังส่งผลตรวจนับ — ไม่รับแท็กเพิ่ม (ส่งไปแล้วจะถูกล้างทิ้ง ไม่ได้นับรวม)
       if (auditSubmittingRef.current) return;
-      addAuditEpcIfNew(code);
+      queueTag('audit', code);
     } else {
-      addIssueEpcIfNew(code);
+      queueTag('issue', code);
     }
   };
 
