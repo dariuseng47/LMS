@@ -13,11 +13,7 @@ import {
 import { Menu, Modal, Portal, TextInput } from 'react-native-paper';
 
 import { fetchCabinets } from '../../src/api/cabinets.api';
-import {
-  cabinetAuditScan,
-  wardIssueScan,
-  wardReceiveScan,
-} from '../../src/api/operations.api';
+import { cabinetAuditScan, wardReceiveScan } from '../../src/api/operations.api';
 import { issueWardRound } from '../../src/api/wardIssueRound';
 import { AppButton } from '../../src/components/AppButton';
 import { AppCard } from '../../src/components/AppCard';
@@ -79,7 +75,10 @@ export default function WardScreen() {
   const [auditSubmitting, setAuditSubmitting] = useState(false);
   const [auditError, setAuditError] = useState('');
   const [auditResult, setAuditResult] = useState(null);
-  const [transferringEpc, setTransferringEpc] = useState(null);
+  const [transferring, setTransferring] = useState(null); // null | 'all' | EPC ที่กำลังโอนเข้าแผนกนี้
+  const [transferFeedback, setTransferFeedback] = useState(null); // { type, message }
+  const [transferAllVisible, setTransferAllVisible] = useState(false);
+  const transferringRef = useRef(false); // กันแตะซ้ำก่อนปุ่มเปลี่ยนเป็นกำลังทำงาน
 
   const [epc, setEpc] = useState('');
   const [submitting, setSubmitting] = useState(false);
@@ -144,6 +143,8 @@ export default function WardScreen() {
     setAuditError('');
     setAuditResult(null);
     setEmptyAuditVisible(false);
+    setTransferFeedback(null);
+    setTransferAllVisible(false);
     setAuditedCodes(new Set());
     setIssuedByCategory({});
     setIssuedFreshByCategory({});
@@ -242,37 +243,67 @@ export default function WardScreen() {
     }
   };
 
+  // รายการตรวจนับทั้งหมด รวมแท็กที่ยังพักรอใส่รายการ (ดู TAG_FLUSH_MS) — กดยืนยันทันทีหลังสแกนต้องไม่มีชิ้นไหนหล่น
+  const takeAuditCodes = () => {
+    const waiting = incomingTagsRef.current.filter((t) => t.step === 'audit').map((t) => t.code);
+    clearIncomingTags();
+    const codes = appendNew(auditEpcCodes, waiting);
+    setAuditEpcCodes(codes); // ส่งไม่สำเร็จ รายการยังอยู่ครบ
+    return codes;
+  };
+
   const handleAuditSubmit = async () => {
     if (!cabinetId) {
       setAuditError('กรุณาเลือกตู้ปลายทางก่อน');
       return;
     }
     // ไม่มีรายการเลย = ยืนยันว่าตู้เปล่า (เติมผ้าครั้งแรก / ไม่มีผ้าเดิมคงเหลือ) — ถามยืนยันกันกดพลาด
-    if (auditEpcCodes.length === 0) {
+    const codes = takeAuditCodes();
+    if (codes.length === 0) {
       setAuditError('');
       setEmptyAuditVisible(true);
       return;
     }
 
-    await submitAudit(auditEpcCodes);
+    await submitAudit(codes);
   };
 
   const handleConfirmEmptyAudit = async () => {
     setEmptyAuditVisible(false);
+    // สแกนเจอผ้าระหว่างที่กล่องถามเปิดอยู่ = ตู้ไม่เปล่าแล้ว — กลับไปที่รายการแทน
+    if (verifying || takeAuditCodes().length > 0) return;
     await submitAudit([]);
   };
 
-  const handleTransferAnomaly = async (item) => {
-    setTransferringEpc(item.epcCode);
-    try {
-      await wardIssueScan({ epcCode: item.epcCode, cabinetId, roundId: auditResult?.roundId });
-      setAuditResult((prev) =>
-        prev ? { ...prev, anomalies: prev.anomalies.filter((a) => a.epcCode !== item.epcCode) } : prev
-      );
-    } catch (err) {
-      setAuditError(err?.message || 'โอนผ้าเข้าแผนกนี้ไม่สำเร็จ');
-    } finally {
-      setTransferringEpc(null);
+  // โอนผ้าที่สแกนเจอในตู้แต่ระบบไม่ได้บันทึกว่าอยู่ตู้นี้ — ชิ้นเดียวหรือทั้งหมด ส่งใน request เดียวและส่งซ้ำได้
+  // ไม่บันทึกซ้ำ (เดิมต้องแตะ + ส่งทีละชิ้น: 28 ธ.ค. รอบ 315 โอน 74 ชิ้นใช้ราว 2.5 นาที และแตะซ้ำบันทึกซ้ำ 13 ครั้ง)
+  const transferAnomalies = async (codes, key) => {
+    if (transferringRef.current || codes.length === 0) return;
+    transferringRef.current = true;
+    const roundId = auditResult?.roundId ?? null;
+    setTransferAllVisible(false);
+    setTransferring(key);
+    setTransferFeedback(null);
+    const { issued, alreadyInCabinet, rejected, error } = await issueWardRound({ cabinetId, roundId, codes });
+    transferringRef.current = false;
+    setTransferring(null);
+    if (currentRoundRef.current !== roundId) return;
+
+    const done = new Set([...issued.map((r) => r.epcCode), ...alreadyInCabinet]);
+    setAuditResult((prev) =>
+      prev ? { ...prev, anomalies: prev.anomalies.filter((item) => !done.has(item.epcCode)) } : prev
+    );
+    const doneNote = done.size > 0 ? `โอนเข้าแผนกนี้แล้ว ${done.size} ชิ้น` : '';
+    if (error) {
+      const reason = error.unknown
+        ? 'เน็ตมีปัญหา ยังไม่ทราบผลของรายการที่เหลือ — กดโอนอีกครั้งได้เลย ระบบไม่บันทึกซ้ำ'
+        : error.message;
+      setTransferFeedback({ type: 'error', message: [doneNote, reason].filter(Boolean).join(' · ') });
+    } else if (rejected.length > 0) {
+      const reason = `โอนไม่ได้ ${rejected.length} ชิ้น (${rejected[0].message})`;
+      setTransferFeedback({ type: 'error', message: [doneNote, reason].filter(Boolean).join(' · ') });
+    } else {
+      setTransferFeedback({ type: 'success', message: doneNote });
     }
   };
 
@@ -470,6 +501,10 @@ export default function WardScreen() {
     onEpc: handleScannedEpc,
   });
 
+  const anomaliesElsewhere = (auditResult?.anomalies ?? []).filter(
+    (item) => item.currentLocationType === 'CABINET'
+  ).length;
+
   const restockLocked = mode === 'issue' && !auditResult;
 
   const feedbackBlock = feedback ? (
@@ -618,9 +653,13 @@ export default function WardScreen() {
                 variant="filled"
                 onPress={handleAuditSubmit}
                 loading={auditSubmitting}
-                disabled={auditSubmitting}
+                disabled={auditSubmitting || verifying}
               >
-                {auditEpcCodes.length === 0 ? 'ยืนยันตรวจนับ (ตู้เปล่า)' : 'ยืนยันตรวจนับ'}
+                {verifying
+                  ? 'กำลังตรวจสอบแท็ก…'
+                  : auditEpcCodes.length === 0
+                    ? 'ยืนยันตรวจนับ (ตู้เปล่า)'
+                    : 'ยืนยันตรวจนับ'}
               </AppButton>
 
               <Portal>
@@ -757,6 +796,16 @@ export default function WardScreen() {
                       พบผ้าที่ไม่ได้บันทึกว่าอยู่ตู้นี้ ({auditResult.anomalies.length})
                     </Text>
                   </View>
+                  {auditResult.anomalies.length > 1 ? (
+                    <AppButton
+                      variant="filled"
+                      onPress={() => setTransferAllVisible(true)}
+                      loading={transferring === 'all'}
+                      disabled={transferring !== null}
+                    >
+                      {`โอนทั้งหมดเข้าแผนกนี้ (${auditResult.anomalies.length})`}
+                    </AppButton>
+                  ) : null}
                   {auditResult.anomalies.map((item) => (
                     <View key={item.epcCode} style={styles.anomalyRow}>
                       <View style={styles.anomalyInfo}>
@@ -777,9 +826,9 @@ export default function WardScreen() {
                       </View>
                       <AppButton
                         variant="soft"
-                        onPress={() => handleTransferAnomaly(item)}
-                        loading={transferringEpc === item.epcCode}
-                        disabled={transferringEpc === item.epcCode}
+                        onPress={() => transferAnomalies([item.epcCode], item.epcCode)}
+                        loading={transferring === item.epcCode}
+                        disabled={transferring !== null}
                         contentStyle={styles.transferButtonContent}
                         labelStyle={styles.transferButtonLabel}
                         style={styles.transferButton}
@@ -790,6 +839,50 @@ export default function WardScreen() {
                   ))}
                 </View>
               ) : null}
+
+              {transferFeedback ? (
+                <Text style={[type.body2, transferFeedback.type === 'error' ? styles.error : { color: sage.text }]}>
+                  {transferFeedback.message}
+                </Text>
+              ) : null}
+
+              <Portal>
+                <Modal
+                  visible={transferAllVisible}
+                  onDismiss={() => setTransferAllVisible(false)}
+                  contentContainerStyle={styles.modalWrap}
+                >
+                  <View style={styles.modalCard}>
+                    <Text style={[type.subtitle1, styles.modalTitle]}>
+                      {`โอนผ้า ${auditResult.anomalies.length} ชิ้นเข้าแผนกนี้?`}
+                    </Text>
+                    <Text style={[type.body2, styles.stepHint]}>
+                      ระบบจะบันทึกว่าผ้าทั้งหมดนี้อยู่ในตู้นี้ — ตรวจให้แน่ใจว่าไม่ได้สแกนโดนผ้าของตู้ข้าง ๆ
+                    </Text>
+                    {anomaliesElsewhere > 0 ? (
+                      <Text style={[type.body2, styles.error]}>
+                        {`ในนี้มี ${anomaliesElsewhere} ชิ้นที่ระบบบันทึกว่าอยู่ตู้อื่น`}
+                      </Text>
+                    ) : null}
+                    <View style={styles.modalActions}>
+                      <AppButton
+                        variant="text"
+                        onPress={() => setTransferAllVisible(false)}
+                        style={styles.modalActionButton}
+                      >
+                        ยกเลิก
+                      </AppButton>
+                      <AppButton
+                        variant="filled"
+                        onPress={() => transferAnomalies(auditResult.anomalies.map((item) => item.epcCode), 'all')}
+                        style={styles.modalActionButton}
+                      >
+                        โอนทั้งหมด
+                      </AppButton>
+                    </View>
+                  </View>
+                </Modal>
+              </Portal>
             </AppCard>
           ) : null}
         </>
@@ -863,9 +956,9 @@ export default function WardScreen() {
                 variant="filled"
                 onPress={handleIssueConfirm}
                 loading={submitting}
-                disabled={submitting || issueEpcCodes.length === 0 || parFill.checking > 0}
+                disabled={submitting || issueEpcCodes.length === 0 || parFill.checking > 0 || verifying}
               >
-                {parFill.checking > 0 ? 'กำลังตรวจผ้า…' : 'ยืนยันจ่ายผ้า'}
+                {parFill.checking > 0 || verifying ? 'กำลังตรวจผ้า…' : 'ยืนยันจ่ายผ้า'}
               </AppButton>
             </>
           )}
